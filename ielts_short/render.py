@@ -64,13 +64,17 @@ def _base(scene_no: int, total: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
 
 
 def _subtitle(draw: ImageDraw.ImageDraw, narration: str) -> None:
-    top, bottom = 1580, 1845
-    draw.rounded_rectangle((70, top, 1010, bottom), 28, fill="#182238")
-    size = 34
-    while size >= 25:
+    top, bottom = 1535, 1850
+    image = draw._image
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    overlay_draw = ImageDraw.Draw(overlay)
+    overlay_draw.rounded_rectangle((55, top, 1025, bottom), 28, fill=(72, 78, 86, 128))
+    image.paste(overlay, (0, 0), overlay)
+    size = 42
+    while size >= 32:
         font = _font(size, True)
-        lines = _wrap(draw, narration, font, 850)
-        line_height = size + 12
+        lines = _wrap(draw, narration, font, 875)
+        line_height = size + 10
         if len(lines) * line_height <= bottom - top - 46:
             break
         size -= 2
@@ -123,7 +127,7 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
 
 
 def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir: Path,
-                 voice_id: str, tts_model: str, speech_speed: float = 0.82) -> dict:
+                 voice_id: str, tts_model: str, speech_speed: float = 1.0) -> dict:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is required but was not found")
     work_dir.mkdir(parents=True, exist_ok=True)

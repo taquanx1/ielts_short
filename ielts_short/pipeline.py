@@ -36,7 +36,7 @@ def allocate_video_dir(output_root: Path, source_id: str, sequence: int) -> Path
 def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Optional[int],
         cache: bool, model: str, voice_id: Optional[str] = None,
         tts_model: str = "eleven_flash_v2_5", target_videos: Optional[int] = None,
-        speech_speed: float = 0.82) -> dict:
+        speech_speed: float = 1.0, lesson_offset: int = 0) -> dict:
     if language not in {"en", "English"}:
         raise ValueError("MVP output language is English; use --language en")
     use_ai = mode == "openai" or (mode == "auto" and ai_available())
@@ -75,7 +75,7 @@ def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Op
                     lesson = compiler.lesson(extraction)
                     storyboard = compiler.storyboard(lesson)
                 else:
-                    extraction, lesson, storyboard = demo_compile(note, produced)
+                    extraction, lesson, storyboard = demo_compile(note, produced + lesson_offset)
                     if not extraction.suitable:
                         summary["skipped"] += 1
                         summary["items"].append({"source_id":note.source_id,"status":"skipped","reason":extraction.suitability_reason})

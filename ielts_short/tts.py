@@ -8,7 +8,7 @@ import httpx
 
 
 def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "eleven_flash_v2_5",
-                      speed: float = 0.82) -> dict:
+                      speed: float = 1.0) -> dict:
     api_key = os.getenv("ELEVENLABS_API_KEY")
     if not api_key:
         raise RuntimeError("ELEVENLABS_API_KEY is required for ElevenLabs narration")

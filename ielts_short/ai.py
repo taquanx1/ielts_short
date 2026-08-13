@@ -94,6 +94,33 @@ DEMO_LESSONS = [
         "chain":["Return to the question","Restate your position","Summarise reasons","Add no new idea"],
         "question":"What should a conclusion avoid?", "answers":["A new argument","A clear position","A short summary"]
     },
+    {
+        "topic":"Writing focused topic sentences", "objective":"Write a topic sentence that states one clear paragraph idea.",
+        "hook":"A paragraph becomes confusing when its topic sentence contains two competing ideas.",
+        "concept":"Choose one controlling idea and make every supporting sentence develop it.",
+        "weak":"There are many issues with cities, and public transport is also important.",
+        "strong":"Reliable public transport improves access to employment for low-income urban residents.",
+        "chain":["Choose one main idea","State it directly","Remove extra topics","Develop that idea"],
+        "question":"What controls a focused paragraph?", "answers":["One central idea","Several broad topics","A rhetorical question"]
+    },
+    {
+        "topic":"Using cautious academic language", "objective":"Qualify a broad claim so it becomes accurate and defensible.",
+        "hook":"Words like always and everyone can make an IELTS claim impossible to defend.",
+        "concept":"Use cautious language such as can, often, or in many cases when exceptions exist.",
+        "weak":"Online education always gives every student better results.",
+        "strong":"Online education can improve outcomes for students who need flexible access to lessons.",
+        "chain":["Find the absolute claim","Check for exceptions","Add a qualifier","Keep the position clear"],
+        "question":"Which word makes a claim more cautious?", "answers":["Can","Always","Every"]
+    },
+    {
+        "topic":"Answering every part of the task", "objective":"Plan one clear response for each part of a two-part IELTS question.",
+        "hook":"A well-written essay can still lose Task Response marks if it answers only half the question.",
+        "concept":"Underline each instruction, assign one main idea to each, and check both in the conclusion.",
+        "weak":"This essay explains why people move to cities but ignores whether this is positive.",
+        "strong":"People move to cities for employment, and this trend is largely positive because it expands access to services.",
+        "chain":["Underline both questions","Plan one answer each","Develop both answers","Check the conclusion"],
+        "question":"What should you do with a two-part task?", "answers":["Answer both parts","Choose one part","Combine them vaguely"]
+    },
 ]
 
 
