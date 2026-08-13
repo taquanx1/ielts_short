@@ -166,7 +166,9 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
     elif t == "cta":
         _text(draw, (540, 690), scene.title, 76, ACCENT, True, 900, 25, "mm")
         _text(draw, (540, 1050), scene.subtitle, 48, INK, False, 820, 18, "mm")
-        _text(draw, (540, 1510), "SAVE • PRACTISE • IMPROVE", 30, MUTED, True, 850, anchor="mm")
+        _text(draw, (540, 1375), "Subscript for new tip everyday", 43, INK, True, 900, 16, "mm")
+        _text(draw, (540, 1465), "DearKiwi.com", 48, ACCENT, True, 850, 16, "mm")
+        _text(draw, (540, 1535), "SAVE • PRACTISE • IMPROVE", 28, MUTED, True, 850, anchor="mm")
     return image
 
 
