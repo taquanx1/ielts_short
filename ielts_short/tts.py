@@ -7,7 +7,8 @@ from pathlib import Path
 import httpx
 
 
-def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "eleven_flash_v2_5") -> dict:
+def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "eleven_flash_v2_5",
+                      speed: float = 0.82) -> dict:
     api_key = os.getenv("ELEVENLABS_API_KEY")
     if not api_key:
         raise RuntimeError("ELEVENLABS_API_KEY is required for ElevenLabs narration")
@@ -19,7 +20,8 @@ def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "e
         json={
             "text": text,
             "model_id": model_id,
-            "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "style": 0.15, "use_speaker_boost": True},
+            "voice_settings": {"stability": 0.6, "similarity_boost": 0.75, "style": 0.1,
+                               "use_speaker_boost": True, "speed": speed},
         },
         timeout=90,
     )
@@ -34,7 +36,7 @@ def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "e
     provider_character_cost = int(response.headers.get("character-cost") or len(text))
     rate = 0.05 if "flash" in model_id or "turbo" in model_id else 0.10
     return {
-        "provider": "elevenlabs", "model": model_id, "characters": len(text),
+        "provider": "elevenlabs", "model": model_id, "speed": speed, "characters": len(text),
         "provider_character_cost": provider_character_cost,
         "estimated_cost_usd": round(len(text) / 1000 * rate, 6),
         "elapsed_seconds": round(time.perf_counter() - started, 3),

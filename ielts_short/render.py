@@ -63,6 +63,22 @@ def _base(scene_no: int, total: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     return image, draw
 
 
+def _subtitle(draw: ImageDraw.ImageDraw, narration: str) -> None:
+    top, bottom = 1580, 1845
+    draw.rounded_rectangle((70, top, 1010, bottom), 28, fill="#182238")
+    size = 34
+    while size >= 25:
+        font = _font(size, True)
+        lines = _wrap(draw, narration, font, 850)
+        line_height = size + 12
+        if len(lines) * line_height <= bottom - top - 46:
+            break
+        size -= 2
+    wrapped = "\n".join(lines)
+    draw.multiline_text((540, (top + bottom) / 2), wrapped, font=font, fill="#ffffff",
+                        spacing=12, anchor="mm", align="center")
+
+
 def draw_scene(scene, index: int, total: int) -> Image.Image:
     image, draw = _base(index + 1, total)
     t = scene.type
@@ -102,11 +118,12 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
         _text(draw, (540, 690), scene.title, 76, ACCENT, True, 900, 25, "mm")
         _text(draw, (540, 1050), scene.subtitle, 48, INK, False, 820, 18, "mm")
         _text(draw, (540, 1510), "SAVE • PRACTISE • IMPROVE", 30, MUTED, True, 850, anchor="mm")
+    _subtitle(draw, scene.narration)
     return image
 
 
 def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir: Path,
-                 voice_id: str, tts_model: str) -> dict:
+                 voice_id: str, tts_model: str, speech_speed: float = 0.82) -> dict:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is required but was not found")
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -121,10 +138,10 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         clip = work_dir / f"{index+1:02d}.mp4"
         audio = audio_dir / f"{index+1:02d}.mp3"
         draw_scene(scene, index, len(storyboard.scenes)).save(still)
-        usage = elevenlabs_speech(scene.narration, audio, voice_id, tts_model)
+        usage = elevenlabs_speech(scene.narration, audio, voice_id, tts_model, speech_speed)
         tts_usage.append(usage)
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio)], capture_output=True, text=True, check=True)
-        scene.duration = min(15.0, max(scene.duration, float(probe.stdout.strip()) + 0.35))
+        scene.duration = max(scene.duration, float(probe.stdout.strip()) + 1.0)
         subprocess.run([
             "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(still), "-i", str(audio),
             "-t", str(scene.duration), "-r", str(FPS), "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p", "-af", "apad",
@@ -145,7 +162,7 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(audio_concat), "-c:a", "pcm_s16le", str(audio_dir / "narration.wav")], check=True)
     (audio_dir / "timestamps.json").write_text(json.dumps(timestamps, indent=2), encoding="utf-8")
     aggregate = {
-        "provider":"elevenlabs", "model":tts_model,
+        "provider":"elevenlabs", "model":tts_model, "speed":speech_speed,
         "characters":sum(x["characters"] for x in tts_usage),
         "provider_character_cost":sum(x["provider_character_cost"] for x in tts_usage),
         "estimated_cost_usd":round(sum(x["estimated_cost_usd"] for x in tts_usage), 6),

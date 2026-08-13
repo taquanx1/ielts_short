@@ -17,6 +17,10 @@ testable. Timestamp-driven animation, avatar integration, VLM frame criticism, a
 localized rerendering are defined as the next milestones; the artifact contracts already leave
 room for them.
 
+Narration defaults to a learner-friendly `0.82` speed. Slides expand to measured speech length
+plus reading time, and every narrated scene includes burned-in subtitles. The pace can be changed
+with `--speech-speed` between `0.7` and `1.2`.
+
 ## Quick start
 
 Requirements: Python 3.9+, FFmpeg, and optionally an OpenAI API key.

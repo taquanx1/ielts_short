@@ -35,7 +35,8 @@ def allocate_video_dir(output_root: Path, source_id: str, sequence: int) -> Path
 
 def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Optional[int],
         cache: bool, model: str, voice_id: Optional[str] = None,
-        tts_model: str = "eleven_flash_v2_5", target_videos: Optional[int] = None) -> dict:
+        tts_model: str = "eleven_flash_v2_5", target_videos: Optional[int] = None,
+        speech_speed: float = 0.82) -> dict:
     if language not in {"en", "English"}:
         raise ValueError("MVP output language is English; use --language en")
     use_ai = mode == "openai" or (mode == "auto" and ai_available())
@@ -45,6 +46,8 @@ def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Op
     voice_id = voice_id or os.getenv("ELEVENLABS_VOICE_ID")
     if not voice_id:
         raise RuntimeError("Provide --voice-id or ELEVENLABS_VOICE_ID")
+    if not 0.7 <= speech_speed <= 1.2:
+        raise ValueError("--speech-speed must be between 0.7 and 1.2")
     summary = {"success": 0, "skipped": 0, "failed": 0, "mode": "openai" if use_ai else "demo", "items": []}
     count = 0
     produced = 0
@@ -85,7 +88,8 @@ def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Op
                 write_json(item_dir / "lesson.json", lesson)
                 write_json(item_dir / "storyboard.json", storyboard)
                 video = item_dir / "final.mp4"
-                tts_usage = render_video(storyboard, video, item_dir / "scenes", item_dir / "audio", voice_id, tts_model)
+                tts_usage = render_video(storyboard, video, item_dir / "scenes", item_dir / "audio",
+                                         voice_id, tts_model, speech_speed)
                 storyboard.duration_target = sum(s.duration for s in storyboard.scenes)
                 write_json(item_dir / "storyboard.json", storyboard)
                 qa = inspect_video(video, storyboard)

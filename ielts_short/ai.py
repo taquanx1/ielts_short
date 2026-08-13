@@ -120,11 +120,11 @@ def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, Lesson
     )
     storyboard = Storyboard(duration_target=38, scenes=[
         {"id":"scene_01","type":"title_card","duration":5,"narration":lesson.hook,"title":spec["topic"],"subtitle":"A quick IELTS writing upgrade"},
-        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Here is the weak version. {lesson.weak_example}","text":lesson.weak_example,"highlight":"too vague or repetitive"},
-        {"id":"scene_03","type":"reasoning_chain","duration":9,"narration":f"Use this four step method. {lesson.concept}","nodes":spec["chain"]},
-        {"id":"scene_04","type":"before_after","duration":9,"narration":"Now compare the weak version with a focused improvement.","before":lesson.weak_example,"after":lesson.strong_example},
-        {"id":"scene_05","type":"quiz","duration":5,"narration":f"Quick check. {lesson.retrieval_question}","question":lesson.retrieval_question,"answers":spec["answers"],"correct_index":0},
-        {"id":"scene_06","type":"cta","duration":3,"narration":"Save this lesson and apply it to one paragraph today.","title":spec["topic"],"subtitle":"Practise one improvement today"},
+        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Weak example: {lesson.weak_example} The key idea is unclear.","text":lesson.weak_example,"highlight":"too vague or repetitive"},
+        {"id":"scene_03","type":"reasoning_chain","duration":10,"narration":f"Follow four steps: {spec['chain'][0]}; {spec['chain'][1]}; {spec['chain'][2]}; and {spec['chain'][3]}.","nodes":spec["chain"]},
+        {"id":"scene_04","type":"before_after","duration":11,"narration":f"Now the improved example: {lesson.strong_example} This version makes the support explicit.","before":lesson.weak_example,"after":lesson.strong_example},
+        {"id":"scene_05","type":"quiz","duration":7,"narration":f"{lesson.retrieval_question} The correct answer is {spec['answers'][0]}.","question":lesson.retrieval_question,"answers":spec["answers"],"correct_index":0},
+        {"id":"scene_06","type":"cta","duration":5,"narration":"Save this lesson, then practise the method in one paragraph today.","title":spec["topic"],"subtitle":"Practise one improvement today"},
     ])
     return extraction, lesson, storyboard
 
