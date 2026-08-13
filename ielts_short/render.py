@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -63,24 +64,68 @@ def _base(scene_no: int, total: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     return image, draw
 
 
-def _subtitle(draw: ImageDraw.ImageDraw, narration: str) -> None:
-    top, bottom = 1535, 1850
-    image = draw._image
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|;\s+", text) if part.strip()]
+
+
+def _ass_time(seconds: float) -> str:
+    centis = round(seconds * 100)
+    hours, rem = divmod(centis, 360000)
+    minutes, rem = divmod(rem, 6000)
+    secs, cs = divmod(rem, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"
+
+
+def _write_subtitles(path: Path, narration: str, audio_duration: float) -> list[dict]:
+    sentences = _sentences(narration)
+    weights = [max(len(sentence), 12) for sentence in sentences]
+    total_weight = sum(weights)
+    cursor = 0.0
+    events = []
+    for sentence, weight in zip(sentences, weights):
+        duration = audio_duration * weight / total_weight
+        end = min(audio_duration, cursor + duration)
+        safe = sentence.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}").replace("\n", " ")
+        events.append({"text": sentence, "start": round(cursor, 3), "end": round(end, 3)})
+        cursor = end
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Arial,52,&H00FFFFFF,&H00FFFFFF,&H20000000,&H800F0F0F,-1,0,0,0,100,100,0,0,3,0,0,2,70,70,85,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = []
+    for event in events:
+        safe = event["text"].replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}").replace("\n", " ")
+        lines.append(f"Dialogue: 0,{_ass_time(event['start'])},{_ass_time(event['end'])},Caption,,0,0,0,,{safe}")
+    path.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
+    return events
+
+
+def _caption_frame(base: Image.Image, text: str) -> Image.Image:
+    image = base.convert("RGBA")
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    overlay_draw = ImageDraw.Draw(overlay)
-    overlay_draw.rounded_rectangle((55, top, 1025, bottom), 28, fill=(72, 78, 86, 128))
-    image.paste(overlay, (0, 0), overlay)
-    size = 42
-    while size >= 32:
+    panel = ImageDraw.Draw(overlay)
+    panel.rounded_rectangle((45, 1570, 1035, 1845), 28, fill=(72, 78, 86, 128))
+    image = Image.alpha_composite(image, overlay).convert("RGB")
+    draw = ImageDraw.Draw(image)
+    size = 58
+    while size >= 44:
         font = _font(size, True)
-        lines = _wrap(draw, narration, font, 875)
-        line_height = size + 10
-        if len(lines) * line_height <= bottom - top - 46:
+        lines = _wrap(draw, text, font, 890)
+        if len(lines) * (size + 10) <= 220:
             break
         size -= 2
-    wrapped = "\n".join(lines)
-    draw.multiline_text((540, (top + bottom) / 2), wrapped, font=font, fill="#ffffff",
-                        spacing=12, anchor="mm", align="center")
+    draw.multiline_text((540, 1707), "\n".join(lines), font=font, fill="#ffffff",
+                        spacing=10, anchor="mm", align="center")
+    return image
 
 
 def draw_scene(scene, index: int, total: int) -> Image.Image:
@@ -122,7 +167,6 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
         _text(draw, (540, 690), scene.title, 76, ACCENT, True, 900, 25, "mm")
         _text(draw, (540, 1050), scene.subtitle, 48, INK, False, 820, 18, "mm")
         _text(draw, (540, 1510), "SAVE • PRACTISE • IMPROVE", 30, MUTED, True, 850, anchor="mm")
-    _subtitle(draw, scene.narration)
     return image
 
 
@@ -141,18 +185,45 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         still = work_dir / f"{index+1:02d}.png"
         clip = work_dir / f"{index+1:02d}.mp4"
         audio = audio_dir / f"{index+1:02d}.mp3"
+        subtitle = work_dir / f"{index+1:02d}.ass"
         draw_scene(scene, index, len(storyboard.scenes)).save(still)
         usage = elevenlabs_speech(scene.narration, audio, voice_id, tts_model, speech_speed)
         tts_usage.append(usage)
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio)], capture_output=True, text=True, check=True)
-        scene.duration = max(scene.duration, float(probe.stdout.strip()) + 1.0)
+        audio_duration = float(probe.stdout.strip())
+        scene.duration = max(scene.duration, audio_duration + 1.0)
+        subtitle_events = _write_subtitles(subtitle, scene.narration, audio_duration)
+        base_image = Image.open(still).convert("RGB")
+        segment_clips = []
+        for event_index, event in enumerate(subtitle_events):
+            caption_still = work_dir / f"{index+1:02d}_caption_{event_index+1:02d}.png"
+            caption_clip = work_dir / f"{index+1:02d}_caption_{event_index+1:02d}.mp4"
+            _caption_frame(base_image, event["text"]).save(caption_still)
+            subprocess.run([
+                "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(caption_still),
+                "-t", str(event["end"] - event["start"]), "-r", str(FPS),
+                "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", str(caption_clip)
+            ], check=True)
+            segment_clips.append(caption_clip)
+        pause_duration = max(0.05, scene.duration - audio_duration)
+        pause_clip = work_dir / f"{index+1:02d}_caption_pause.mp4"
         subprocess.run([
-            "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(still), "-i", str(audio),
-            "-t", str(scene.duration), "-r", str(FPS), "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p", "-af", "apad",
-            "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-shortest", str(clip)
+            "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(still),
+            "-t", str(pause_duration), "-r", str(FPS), "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", str(pause_clip)
+        ], check=True)
+        segment_clips.append(pause_clip)
+        segment_list = work_dir / f"{index+1:02d}_caption_concat.txt"
+        segment_list.write_text("".join(f"file '{p.resolve()}'\n" for p in segment_clips), encoding="utf-8")
+        silent_scene = work_dir / f"{index+1:02d}_silent.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(segment_list), "-c", "copy", str(silent_scene)], check=True)
+        subprocess.run([
+            "ffmpeg", "-y", "-loglevel", "error", "-i", str(silent_scene), "-i", str(audio),
+            "-t", str(scene.duration), "-af", "apad", "-c:v", "copy", "-c:a", "aac", "-shortest", str(clip)
         ], check=True)
         clips.append(clip)
         audio_clips.append(audio)
+        (work_dir / f"{index+1:02d}_subtitles.json").write_text(json.dumps(subtitle_events, indent=2), encoding="utf-8")
         words = scene.narration.split()
         step = scene.duration / max(len(words), 1)
         timestamps.extend({"word":word, "start":round(cursor+i*step,3), "end":round(cursor+(i+1)*step,3), "scene_id":scene.id} for i,word in enumerate(words))
