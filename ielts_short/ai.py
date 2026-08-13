@@ -53,34 +53,78 @@ LESSON_PROMPT = """Create one original 30-60 second IELTS writing micro-lesson i
 STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Use only title_card, sentence_highlight, reasoning_chain, before_after, quiz, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates. Include one quiz."""
 
 
-def demo_compile(note: SourceNote) -> tuple[Extraction, LessonPlan, Storyboard]:
+DEMO_LESSONS = [
+    {
+        "topic":"Developing an argument", "objective":"Develop a vague IELTS reason using cause and consequence.",
+        "hook":"This vague sentence could weaken your IELTS argument.", "concept":"Connect your claim to a cause and a concrete consequence.",
+        "weak":"Public transport is good because it helps cities.",
+        "strong":"Investment in public transport reduces reliance on private cars, easing congestion and shortening commute times.",
+        "chain":["Better public transport","Fewer private cars","Less congestion","Shorter commutes"],
+        "question":"What is missing from the weak sentence?", "answers":["A clear consequence","A conclusion","A memorised phrase"]
+    },
+    {
+        "topic":"Writing a clear thesis", "objective":"Write a thesis that answers the question and states a clear position.",
+        "hook":"A vague thesis makes your whole essay harder to follow.", "concept":"Answer the task directly, then state your position in one precise sentence.",
+        "weak":"This essay will discuss both views about working from home.",
+        "strong":"Although remote work can reduce collaboration, I believe its flexibility and time savings make it beneficial overall.",
+        "chain":["Identify both views","Choose a position","Give two reasons","Write one sentence"],
+        "question":"What must a strong thesis include?", "answers":["A clear position","A memorised hook","Every example"]
+    },
+    {
+        "topic":"Using specific examples", "objective":"Replace a general statement with a relevant, specific IELTS example.",
+        "hook":"Your example may be too general to support your idea.", "concept":"Name a realistic group, action, and result instead of saying something helps everyone.",
+        "weak":"Technology helps students learn better.",
+        "strong":"Recorded university lectures let students replay difficult explanations, helping them review concepts at their own pace.",
+        "chain":["Choose a group","Name the action","Show the result","Link to the claim"],
+        "question":"Which detail makes an example specific?", "answers":["A concrete action","A long introduction","An idiom"]
+    },
+    {
+        "topic":"Improving paragraph cohesion", "objective":"Connect sentences logically without overusing basic linking words.",
+        "hook":"Using furthermore everywhere does not create real cohesion.", "concept":"Repeat the key idea naturally and show the logical relationship between sentences.",
+        "weak":"Furthermore, cars cause traffic. Furthermore, they create pollution.",
+        "strong":"Heavy car use not only increases congestion but also worsens urban air quality through exhaust emissions.",
+        "chain":["Keep one topic","Show the relationship","Use precise reference","Remove repetition"],
+        "question":"What creates cohesion?", "answers":["A clear logical link","More connectors","Longer sentences"]
+    },
+    {
+        "topic":"Writing a focused conclusion", "objective":"Write a concise conclusion that restates the position without adding new ideas.",
+        "hook":"Do not introduce a brand-new argument in your conclusion.", "concept":"Restate your position and summarise the main reasons using fresh wording.",
+        "weak":"In conclusion, this issue has many advantages and disadvantages.",
+        "strong":"In conclusion, cities should prioritise public transport because it reduces congestion and improves access to work.",
+        "chain":["Return to the question","Restate your position","Summarise reasons","Add no new idea"],
+        "question":"What should a conclusion avoid?", "answers":["A new argument","A clear position","A short summary"]
+    },
+]
+
+
+def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, LessonPlan, Storyboard]:
     writing_terms = " ".join([note.title, note.description, *note.tags]).lower()
     suitable = any(x in writing_terms for x in ("写作", "作文", "task 2", "writing", "大作文", "小作文"))
+    title_tags = " ".join([note.title, *note.tags]).lower()
+    if any(x in title_tags for x in ("口语", "阅读", "speaking", "reading")):
+        suitable = False
+    spec = DEMO_LESSONS[variant % len(DEMO_LESSONS)]
     extraction = Extraction(
         suitable=suitable,
         suitability_reason="Contains an IELTS writing signal." if suitable else "No clear IELTS writing lesson signal.",
-        source_topic="IELTS writing: developing an argument",
+        source_topic=f"IELTS writing: {spec['topic']}",
         source_claims=[],
-        techniques=["Develop a claim through cause and consequence"],
+        techniques=[spec["concept"]],
         examples=[],
         student_questions=[c.content for c in note.comments[:3]],
-        potential_video_angles=[VideoAngle(angle="Turn a vague reason into a developed IELTS argument", strength=.82)],
+        potential_video_angles=[VideoAngle(angle=spec["topic"], strength=.82)],
     )
     lesson = LessonPlan(
-        learning_objective="Develop a vague IELTS reason using cause and consequence.",
-        hook="This vague sentence could weaken your IELTS argument.",
-        concept="Connect your claim to a cause and a concrete consequence.",
-        weak_example="Public transport is good because it helps cities.",
-        strong_example="Investment in public transport reduces reliance on private cars, easing congestion and shortening commute times.",
-        retrieval_question="What is missing from the weak sentence?",
+        learning_objective=spec["objective"], hook=spec["hook"], concept=spec["concept"],
+        weak_example=spec["weak"], strong_example=spec["strong"], retrieval_question=spec["question"],
     )
     storyboard = Storyboard(duration_target=38, scenes=[
-        {"id":"scene_01","type":"title_card","duration":5,"narration":lesson.hook,"title":"Your reason is too vague","subtitle":"Here is how to develop it"},
-        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":"Public transport is good because it helps cities. The phrase helps cities explains almost nothing.","text":lesson.weak_example,"highlight":"helps cities"},
-        {"id":"scene_03","type":"reasoning_chain","duration":9,"narration":"Build a logical chain: better public transport means fewer private cars, less congestion, and shorter commutes.","nodes":["Better public transport","Fewer private cars","Less congestion","Shorter commutes"]},
-        {"id":"scene_04","type":"before_after","duration":9,"narration":"Now compare the vague claim with a precise, developed argument.","before":lesson.weak_example,"after":lesson.strong_example},
-        {"id":"scene_05","type":"quiz","duration":5,"narration":"Quick check. What is missing from the weak sentence?","question":lesson.retrieval_question,"answers":["A clear consequence","A conclusion","A memorised phrase"],"correct_index":0},
-        {"id":"scene_06","type":"cta","duration":3,"narration":"Save this and develop one reason today.","title":"Claim → Cause → Consequence","subtitle":"Practise it in your next paragraph"},
+        {"id":"scene_01","type":"title_card","duration":5,"narration":lesson.hook,"title":spec["topic"],"subtitle":"A quick IELTS writing upgrade"},
+        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Here is the weak version. {lesson.weak_example}","text":lesson.weak_example,"highlight":"too vague or repetitive"},
+        {"id":"scene_03","type":"reasoning_chain","duration":9,"narration":f"Use this four step method. {lesson.concept}","nodes":spec["chain"]},
+        {"id":"scene_04","type":"before_after","duration":9,"narration":"Now compare the weak version with a focused improvement.","before":lesson.weak_example,"after":lesson.strong_example},
+        {"id":"scene_05","type":"quiz","duration":5,"narration":f"Quick check. {lesson.retrieval_question}","question":lesson.retrieval_question,"answers":spec["answers"],"correct_index":0},
+        {"id":"scene_06","type":"cta","duration":3,"narration":"Save this lesson and apply it to one paragraph today.","title":spec["topic"],"subtitle":"Practise one improvement today"},
     ])
     return extraction, lesson, storyboard
 

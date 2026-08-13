@@ -10,10 +10,10 @@ The current MVP has two modes:
 - `demo`: a no-key deterministic lesson used to exercise the complete normalization → storyboard → render → QA pipeline locally.
 - `auto` (default): OpenAI mode when `OPENAI_API_KEY` exists, otherwise demo mode.
 
-Rendering is deliberately code-centric: semantic scene types are laid out by fixed Python/Pillow
-primitives and encoded by FFmpeg at 1080×1920. Local English narration uses macOS `say` when
-available (with a portable silence fallback), and emits approximate word timestamps. This keeps the first runnable slice small and
-testable. OpenAI TTS, timestamp-driven animation, avatar integration, VLM frame criticism, and
+Rendering is deliberately code-centric: semantic scene types are laid out as white textbook pages
+by fixed Python/Pillow primitives and encoded by FFmpeg at 1080×1920. English narration uses
+ElevenLabs and emits approximate word timestamps plus request-level usage/cost metadata. This keeps the first runnable slice small and
+testable. Timestamp-driven animation, avatar integration, VLM frame criticism, and
 localized rerendering are defined as the next milestones; the artifact contracts already leave
 room for them.
 
@@ -22,7 +22,7 @@ room for them.
 Requirements: Python 3.9+, FFmpeg, and optionally an OpenAI API key.
 
 ```bash
-python generate.py --input ./data/xhs --language en --mode demo --limit 10
+python generate.py --input ./data/xhs --language en --mode demo --videos 5
 ```
 
 Only notes that clearly concern IELTS writing are rendered. Other notes receive `source.json` and
@@ -30,6 +30,8 @@ Only notes that clearly concern IELTS writing are rendered. Other notes receive 
 
 ```bash
 export OPENAI_API_KEY="..."
+export ELEVENLABS_API_KEY="..."
+export ELEVENLABS_VOICE_ID="..."
 python generate.py --input ./data/xhs --language en --mode openai --model gpt-5-mini
 ```
 
@@ -46,6 +48,12 @@ outputs/<note_id>/
   qa/final.json
   final.mp4
   manifest.json
+```
+
+Summarise measured wall time and API usage after a batch:
+
+```bash
+python scripts/report_usage.py outputs/textbook_5
 ```
 
 ## Safety and provenance

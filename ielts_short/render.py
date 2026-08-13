@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import json
 import shutil
 import subprocess
@@ -9,14 +8,16 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from .models import Storyboard
+from .tts import elevenlabs_speech
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
-BG = "#081423"
-CARD = "#13263d"
-INK = "#f5f7fb"
-MUTED = "#a9bdd2"
-ACCENT = "#52e0b8"
-WARN = "#ffba6a"
+BG = "#fffef8"
+CARD = "#ffffff"
+INK = "#182238"
+MUTED = "#5f6b7a"
+ACCENT = "#176b87"
+WARN = "#c44b35"
+RULE = "#d9e1e8"
 SAFE_X = 76
 
 
@@ -53,8 +54,11 @@ def _text(draw, xy, text, size=64, color=INK, bold=False, width=900, spacing=18,
 def _base(scene_no: int, total: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((SAFE_X, 115, WIDTH-SAFE_X, 128), 7, fill=ACCENT)
-    draw.rounded_rectangle((SAFE_X, 115, SAFE_X+(WIDTH-2*SAFE_X)*scene_no/total, 128), 7, fill="#ffffff")
+    for y in range(240, HEIGHT-100, 72):
+        draw.line((SAFE_X, y, WIDTH-SAFE_X, y), fill="#e9eef2", width=2)
+    draw.line((128, 210, 128, HEIGHT-90), fill="#efb3aa", width=3)
+    draw.rounded_rectangle((SAFE_X, 115, WIDTH-SAFE_X, 128), 7, fill=RULE)
+    draw.rounded_rectangle((SAFE_X, 115, SAFE_X+(WIDTH-2*SAFE_X)*scene_no/total, 128), 7, fill=ACCENT)
     _text(draw, (SAFE_X, 160), "IELTS WRITING • MICRO LESSON", 30, ACCENT, True)
     return image, draw
 
@@ -67,7 +71,7 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
         _text(draw, (WIDTH/2, 1030), scene.subtitle, 48, MUTED, False, 850, 18, "mm")
     elif t == "sentence_highlight":
         _text(draw, (SAFE_X, 420), "WEAK SENTENCE", 34, WARN, True)
-        draw.rounded_rectangle((SAFE_X, 500, WIDTH-SAFE_X, 1210), 42, fill=CARD)
+        draw.rounded_rectangle((SAFE_X, 500, WIDTH-SAFE_X, 1210), 42, fill=CARD, outline=RULE, width=4)
         _text(draw, (WIDTH/2, 820), scene.text, 66, INK, True, 790, 24, "mm")
         _text(draw, (WIDTH/2, 1320), f'Vague: “{scene.highlight}”', 43, WARN, True, 850, 16, "mm")
     elif t == "reasoning_chain":
@@ -75,14 +79,14 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
         top, gap = 430, 275
         for i, node in enumerate(scene.nodes):
             y = top + i*gap
-            draw.rounded_rectangle((135, y, 945, y+155), 35, fill=CARD, outline=ACCENT, width=4)
+            draw.rounded_rectangle((135, y, 945, y+155), 22, fill=CARD, outline=ACCENT, width=4)
             _text(draw, (540, y+77), node, 46, INK, True, 720, 12, "mm")
             if i < len(scene.nodes)-1:
                 draw.line((540, y+160, 540, y+gap-22), fill=ACCENT, width=10)
                 draw.polygon([(520,y+gap-42),(560,y+gap-42),(540,y+gap-12)], fill=ACCENT)
     elif t == "before_after":
         _text(draw, (SAFE_X, 280), "BEFORE", 34, WARN, True)
-        draw.rounded_rectangle((SAFE_X, 350, WIDTH-SAFE_X, 760), 35, fill=CARD)
+        draw.rounded_rectangle((SAFE_X, 350, WIDTH-SAFE_X, 760), 24, fill=CARD, outline=RULE, width=4)
         _text(draw, (540, 555), scene.before, 49, MUTED, False, 800, 18, "mm")
         _text(draw, (SAFE_X, 875), "AFTER", 34, ACCENT, True)
         draw.rounded_rectangle((SAFE_X, 945, WIDTH-SAFE_X, 1500), 35, fill=CARD, outline=ACCENT, width=4)
@@ -101,34 +105,26 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
     return image
 
 
-def _scene_audio(text: str, duration: float, path: Path) -> None:
-    raw = path.with_suffix(".aiff")
-    if shutil.which("say"):
-        subprocess.run(["say", "-v", "Samantha", "-r", "185", "-o", str(raw), text], check=True)
-        source = ["-i", str(raw)]
-    else:
-        source = ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
-    subprocess.run([
-        "ffmpeg", "-y", "-loglevel", "error", *source, "-af", "apad",
-        "-t", str(duration), "-ar", "44100", "-ac", "2", "-c:a", "aac", str(path)
-    ], check=True)
-
-
-def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir: Path) -> None:
+def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir: Path,
+                 voice_id: str, tts_model: str) -> dict:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is required but was not found")
     work_dir.mkdir(parents=True, exist_ok=True)
     audio_dir.mkdir(parents=True, exist_ok=True)
     clips = []
     audio_clips = []
+    tts_usage = []
     timestamps = []
     cursor = 0.0
     for index, scene in enumerate(storyboard.scenes):
         still = work_dir / f"{index+1:02d}.png"
         clip = work_dir / f"{index+1:02d}.mp4"
-        audio = audio_dir / f"{index+1:02d}.m4a"
+        audio = audio_dir / f"{index+1:02d}.mp3"
         draw_scene(scene, index, len(storyboard.scenes)).save(still)
-        _scene_audio(scene.narration, scene.duration, audio)
+        usage = elevenlabs_speech(scene.narration, audio, voice_id, tts_model)
+        tts_usage.append(usage)
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio)], capture_output=True, text=True, check=True)
+        scene.duration = min(15.0, max(scene.duration, float(probe.stdout.strip()) + 0.35))
         subprocess.run([
             "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(still), "-i", str(audio),
             "-t", str(scene.duration), "-r", str(FPS), "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p",
@@ -148,3 +144,14 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
     audio_concat.write_text("".join(f"file '{p.resolve()}'\n" for p in audio_clips), encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(audio_concat), "-c:a", "pcm_s16le", str(audio_dir / "narration.wav")], check=True)
     (audio_dir / "timestamps.json").write_text(json.dumps(timestamps, indent=2), encoding="utf-8")
+    aggregate = {
+        "provider":"elevenlabs", "model":tts_model,
+        "characters":sum(x["characters"] for x in tts_usage),
+        "billable_characters":sum(x["billable_characters"] for x in tts_usage),
+        "estimated_cost_usd":round(sum(x["estimated_cost_usd"] for x in tts_usage), 6),
+        "elapsed_seconds":round(sum(x["elapsed_seconds"] for x in tts_usage), 3),
+        "requests":len(tts_usage), "request_details":tts_usage,
+        "video_duration_seconds":round(sum(s.duration for s in storyboard.scenes), 3),
+    }
+    (audio_dir / "usage.json").write_text(json.dumps(aggregate, indent=2), encoding="utf-8")
+    return aggregate
