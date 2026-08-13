@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from .ai import AICompiler, ai_available, demo_compile
+from .models import SourceNote
+from .qa import inspect_video
+from .render import render_video
+from .source import cache_images, input_files, iter_jsonl, normalize
+
+
+def write_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Optional[int],
+        cache: bool, model: str) -> dict:
+    if language not in {"en", "English"}:
+        raise ValueError("MVP output language is English; use --language en")
+    use_ai = mode == "openai" or (mode == "auto" and ai_available())
+    if mode == "openai" and not ai_available():
+        raise RuntimeError("--mode openai requires OPENAI_API_KEY")
+    compiler = AICompiler(model) if use_ai else None
+    summary = {"success": 0, "skipped": 0, "failed": 0, "mode": "openai" if use_ai else "demo", "items": []}
+    count = 0
+    for source_file in input_files(input_path):
+        for raw in iter_jsonl(source_file):
+            if limit is not None and count >= limit:
+                return summary
+            count += 1
+            note = normalize(raw, source_file)
+            item_dir = output_root / note.source_id
+            try:
+                if cache:
+                    note = cache_images(note, Path(".cache/xhs"))
+                write_json(item_dir / "source.json", note)
+                if compiler:
+                    extraction = compiler.extract(note)
+                    if not extraction.suitable:
+                        write_json(item_dir / "extraction.json", extraction)
+                        summary["skipped"] += 1
+                        summary["items"].append({"source_id":note.source_id,"status":"skipped","reason":extraction.suitability_reason})
+                        continue
+                    lesson = compiler.lesson(extraction)
+                    storyboard = compiler.storyboard(lesson)
+                else:
+                    extraction, lesson, storyboard = demo_compile(note)
+                    if not extraction.suitable:
+                        write_json(item_dir / "extraction.json", extraction)
+                        summary["skipped"] += 1
+                        summary["items"].append({"source_id":note.source_id,"status":"skipped","reason":extraction.suitability_reason})
+                        continue
+                write_json(item_dir / "extraction.json", extraction)
+                write_json(item_dir / "lesson.json", lesson)
+                write_json(item_dir / "storyboard.json", storyboard)
+                video = item_dir / "final.mp4"
+                render_video(storyboard, video, item_dir / "scenes", item_dir / "audio")
+                qa = inspect_video(video, storyboard)
+                write_json(item_dir / "qa/final.json", qa)
+                status = "success" if qa.status == "pass" else "needs_review"
+                manifest = {
+                    "source_note_id":note.source_id,"language":"en","topic":extraction.source_topic,
+                    "learning_objective":lesson.learning_objective,"duration":storyboard.duration_target,
+                    "avatar_used":False,"qa":qa.status,"repair_rounds":0,"status":status,
+                    "generated_at":datetime.now(timezone.utc).isoformat(),"compiler_mode":summary["mode"],
+                }
+                write_json(item_dir / "manifest.json", manifest)
+                summary["success" if status == "success" else "failed"] += 1
+                summary["items"].append({"source_id":note.source_id,"status":status,"output":str(video)})
+            except Exception as exc:
+                summary["failed"] += 1
+                summary["items"].append({"source_id":note.source_id,"status":"failed","error":str(exc)})
+    return summary
