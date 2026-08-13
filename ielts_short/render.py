@@ -136,8 +136,39 @@ def _caption_frame(base: Image.Image, text: str) -> Image.Image:
 
 
 def draw_scene(scene, index: int, total: int) -> Image.Image:
-    image, draw = _base(index + 1, total)
     t = scene.type
+    if t == "cta":
+        image = Image.new("RGB", (WIDTH, HEIGHT), "#e5e7eb")
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((55, 85, 1025, 1360), 28, fill="#ffffff", outline="#d1d5db", width=3)
+        draw.rounded_rectangle((55, 85, 1025, 185), 28, fill="#f3f4f6")
+        draw.rectangle((55, 145, 1025, 185), fill="#f3f4f6")
+        for x in (100, 140, 180):
+            draw.ellipse((x-12, 123-12, x+12, 123+12), fill="#d1d5db")
+        draw.rounded_rectangle((760, 111, 970, 157), 23, fill="#dcfce7")
+        _text(draw, (865, 134), "REAL OUTPUT", 24, "#16a34a", True, 180, anchor="mm")
+        _text(draw, (105, 245), "IELTS WRITING FEEDBACK", 29, "#6b7280", True, 650)
+        _text(draw, (105, 315), "See exactly how to improve", 43, "#333333", True, 620)
+        _text(draw, (105, 385), "your next IELTS paragraph", 43, "#333333", True, 620)
+        draw.ellipse((785, 245, 955, 415), fill="#22c55e")
+        draw.ellipse((805, 265, 935, 395), fill="#ffffff")
+        _text(draw, (870, 315), "FREE", 37, "#333333", True, 110, anchor="mm")
+        _text(draw, (870, 355), "PRACTICE", 19, "#6b7280", True, 110, anchor="mm")
+        labels = [("Task Response", .78), ("Coherence", .70), ("Vocabulary", .82), ("Grammar", .74)]
+        for i, (label, progress) in enumerate(labels):
+            x = 105 + (i % 2) * 455
+            y = 515 + (i // 2) * 170
+            _text(draw, (x, y), label, 27, "#333333", True, 350)
+            draw.rounded_rectangle((x, y+48, x+360, y+62), 7, fill="#e5e7eb")
+            draw.rounded_rectangle((x, y+48, x+360*progress, y+62), 7, fill="#22c55e")
+            _text(draw, (x, y+82), "Clear, actionable feedback", 23, "#6b7280", False, 360)
+        draw.rounded_rectangle((85, 890, 995, 1015), 18, fill="#fffbeb", outline="#fef3c7", width=3)
+        _text(draw, (540, 952), "INSTANT CORRECTIONS  •  EXAMINER-STYLE NOTES", 26, "#92400e", True, 820, anchor="mm")
+        _text(draw, (540, 1100), "Follow for daily IELTS tips", 43, "#333333", True, 850, anchor="mm")
+        draw.rounded_rectangle((170, 1170, 910, 1285), 28, fill="#22c55e")
+        _text(draw, (540, 1227), "Practice free at DearKiwi.com", 40, "#ffffff", True, 680, anchor="mm")
+        return image
+    image, draw = _base(index + 1, total)
     if t == "title_card":
         _text(draw, (WIDTH/2, 700), scene.title, 92, INK, True, 900, 25, "mm")
         _text(draw, (WIDTH/2, 1030), scene.subtitle, 48, MUTED, False, 850, 18, "mm")
@@ -170,12 +201,6 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
             y = 870+i*230
             draw.rounded_rectangle((110, y, 970, y+155), 35, fill=CARD, outline=ACCENT if i == scene.correct_index else MUTED, width=4)
             _text(draw, (170, y+77), f"{chr(65+i)}   {answer}", 43, INK, True, 730, 12, "lm")
-    elif t == "cta":
-        _text(draw, (540, 690), scene.title, 76, ACCENT, True, 900, 25, "mm")
-        _text(draw, (540, 1050), scene.subtitle, 48, INK, False, 820, 18, "mm")
-        _text(draw, (540, 1180), "Subscript for new tip everyday", 43, INK, True, 900, 16, "mm")
-        _text(draw, (540, 1270), "DearKiwi.com", 48, ACCENT, True, 850, 16, "mm")
-        _text(draw, (540, 1335), "SAVE • PRACTISE • IMPROVE", 28, MUTED, True, 850, anchor="mm")
     return image
 
 
