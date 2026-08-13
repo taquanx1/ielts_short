@@ -68,6 +68,15 @@ def _sentences(text: str) -> list[str]:
     return [part.strip() for part in re.split(r"(?<=[.!?])\s+|;\s+", text) if part.strip()]
 
 
+def _single_line_captions(text: str) -> list[str]:
+    measure = ImageDraw.Draw(Image.new("RGB", (WIDTH, 100), "white"))
+    font = _font(62, True)
+    captions = []
+    for sentence in _sentences(text):
+        captions.extend(_wrap(measure, sentence, font, 890))
+    return [caption for caption in captions if caption]
+
+
 def _ass_time(seconds: float) -> str:
     centis = round(seconds * 100)
     hours, rem = divmod(centis, 360000)
@@ -77,8 +86,8 @@ def _ass_time(seconds: float) -> str:
 
 
 def _write_subtitles(path: Path, narration: str, audio_duration: float) -> list[dict]:
-    sentences = _sentences(narration)
-    weights = [max(len(sentence), 12) for sentence in sentences]
+    sentences = _single_line_captions(narration)
+    weights = [max(len(sentence), 8) for sentence in sentences]
     total_weight = sum(weights)
     cursor = 0.0
     events = []
@@ -113,18 +122,16 @@ def _caption_frame(base: Image.Image, text: str) -> Image.Image:
     image = base.convert("RGBA")
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
     panel = ImageDraw.Draw(overlay)
-    panel.rounded_rectangle((45, 1570, 1035, 1845), 28, fill=(72, 78, 86, 128))
+    panel.rounded_rectangle((45, 1378, 1035, 1653), 28, fill=(72, 78, 86, 128))
     image = Image.alpha_composite(image, overlay).convert("RGB")
     draw = ImageDraw.Draw(image)
-    size = 58
-    while size >= 44:
+    size = 62
+    while size >= 52:
         font = _font(size, True)
-        lines = _wrap(draw, text, font, 890)
-        if len(lines) * (size + 10) <= 220:
+        if draw.textbbox((0, 0), text, font=font)[2] <= 890:
             break
         size -= 2
-    draw.multiline_text((540, 1707), "\n".join(lines), font=font, fill="#ffffff",
-                        spacing=10, anchor="mm", align="center")
+    draw.text((540, 1515), text, font=font, fill="#ffffff", anchor="mm")
     return image
 
 
