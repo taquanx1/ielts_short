@@ -31,11 +31,12 @@ def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "e
         raise RuntimeError(f"ElevenLabs rejected TTS: {message}")
     response.raise_for_status()
     output.write_bytes(response.content)
-    character_cost = int(response.headers.get("character-cost") or len(text))
+    provider_character_cost = int(response.headers.get("character-cost") or len(text))
     rate = 0.05 if "flash" in model_id or "turbo" in model_id else 0.10
     return {
         "provider": "elevenlabs", "model": model_id, "characters": len(text),
-        "billable_characters": character_cost, "estimated_cost_usd": round(character_cost / 1000 * rate, 6),
+        "provider_character_cost": provider_character_cost,
+        "estimated_cost_usd": round(len(text) / 1000 * rate, 6),
         "elapsed_seconds": round(time.perf_counter() - started, 3),
         "request_id": response.headers.get("request-id"),
     }

@@ -127,7 +127,7 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         scene.duration = min(15.0, max(scene.duration, float(probe.stdout.strip()) + 0.35))
         subprocess.run([
             "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(still), "-i", str(audio),
-            "-t", str(scene.duration), "-r", str(FPS), "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p",
+            "-t", str(scene.duration), "-r", str(FPS), "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p", "-af", "apad",
             "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-shortest", str(clip)
         ], check=True)
         clips.append(clip)
@@ -147,7 +147,7 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
     aggregate = {
         "provider":"elevenlabs", "model":tts_model,
         "characters":sum(x["characters"] for x in tts_usage),
-        "billable_characters":sum(x["billable_characters"] for x in tts_usage),
+        "provider_character_cost":sum(x["provider_character_cost"] for x in tts_usage),
         "estimated_cost_usd":round(sum(x["estimated_cost_usd"] for x in tts_usage), 6),
         "elapsed_seconds":round(sum(x["elapsed_seconds"] for x in tts_usage), 3),
         "requests":len(tts_usage), "request_details":tts_usage,

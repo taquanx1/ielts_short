@@ -38,7 +38,7 @@ python generate.py --input ./data/xhs --language en --mode openai --model gpt-5-
 Output per note:
 
 ```text
-outputs/<note_id>/
+outputs/video_<sequence>_<note_id>_<timestamp>/
   source.json
   extraction.json
   lesson.json
@@ -49,6 +49,9 @@ outputs/<note_id>/
   final.mp4
   manifest.json
 ```
+
+Each successful render always receives a new directory. Existing videos are never overwritten,
+and source images are cached under that video's own `assets/source_images/` directory.
 
 Summarise measured wall time and API usage after a batch:
 

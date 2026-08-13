@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +19,18 @@ def write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def allocate_video_dir(output_root: Path, source_id: str, sequence: int) -> Path:
+    """Return a fresh directory; a render never overwrites or shares another video's path."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    base = output_root / f"video_{sequence:03d}_{source_id}_{stamp}"
+    candidate = base
+    suffix = 1
+    while candidate.exists():
+        candidate = Path(f"{base}_{suffix}")
+        suffix += 1
+    return candidate
 
 
 def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Optional[int],
@@ -43,16 +56,16 @@ def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Op
                 return summary
             count += 1
             note = normalize(raw, source_file)
-            item_dir = output_root / note.source_id
             item_started = time.perf_counter()
             try:
-                if cache:
-                    note = cache_images(note, Path(".cache/xhs"))
-                write_json(item_dir / "source.json", note)
                 if compiler:
+                    item_dir = allocate_video_dir(output_root, note.source_id, produced + 1)
+                    if cache:
+                        note = cache_images(note, item_dir / "assets/source_images")
                     extraction = compiler.extract(note)
                     if not extraction.suitable:
-                        write_json(item_dir / "extraction.json", extraction)
+                        if item_dir.exists():
+                            shutil.rmtree(item_dir)
                         summary["skipped"] += 1
                         summary["items"].append({"source_id":note.source_id,"status":"skipped","reason":extraction.suitability_reason})
                         continue
@@ -61,10 +74,13 @@ def run(input_path: Path, output_root: Path, language: str, mode: str, limit: Op
                 else:
                     extraction, lesson, storyboard = demo_compile(note, produced)
                     if not extraction.suitable:
-                        write_json(item_dir / "extraction.json", extraction)
                         summary["skipped"] += 1
                         summary["items"].append({"source_id":note.source_id,"status":"skipped","reason":extraction.suitability_reason})
                         continue
+                    item_dir = allocate_video_dir(output_root, note.source_id, produced + 1)
+                    if cache:
+                        note = cache_images(note, item_dir / "assets/source_images")
+                write_json(item_dir / "source.json", note)
                 write_json(item_dir / "extraction.json", extraction)
                 write_json(item_dir / "lesson.json", lesson)
                 write_json(item_dir / "storyboard.json", storyboard)
