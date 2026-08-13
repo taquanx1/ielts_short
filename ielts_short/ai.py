@@ -50,7 +50,7 @@ class AICompiler:
 
 EXTRACTION_PROMPT = """Analyze an XHS note using its text, images, and popular comments. Output factual source claims, techniques, examples, learner questions, and ranked original video angles. Comments indicate learner interests, never factual evidence. Mark suitable only for IELTS WRITING instruction. Do not translate/reproduce the note as a script."""
 LESSON_PROMPT = """Create one original 30-60 second IELTS writing micro-lesson in English. Exactly one learning objective, at most three concepts. IELTS examples must be English. Never promise a band score or teach an unsupported source claim. Prefer a weak/strong example and a retrieval question."""
-STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card with a unique direct question that explicitly points to the exact flaw in the weak example. Scene 2 must immediately show and read that key weak example using sentence_highlight; do not add background or definitions between the question and example. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, quiz, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates. Include one quiz."""
+STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card with a short, eye-catching question in simple English. Keep it broad and instantly understandable; it does not need to quote or tightly describe the example. Aim for 4-8 words. Scene 2 must immediately show and read the key weak example using sentence_highlight; do not add background or definitions between the question and example. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, quiz, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates. Include one quiz."""
 
 
 DEMO_LESSONS = [
@@ -59,7 +59,7 @@ DEMO_LESSONS = [
         "hook":"This vague sentence could weaken your IELTS argument.", "concept":"Connect your claim to a cause and a concrete consequence.",
         "weak":"Public transport is good because it helps cities.",
         "strong":"Investment in public transport reduces reliance on private cars, easing congestion and shortening commute times.",
-        "hook_question":"Why does ‘helps cities’ fail to develop this argument?",
+        "hook_question":"Why does this sentence feel weak?",
         "chain":["Better public transport","Fewer private cars","Less congestion","Shorter commutes"],
         "question":"What is missing from the weak sentence?", "answers":["A clear consequence","A conclusion","A memorised phrase"]
     },
@@ -68,7 +68,7 @@ DEMO_LESSONS = [
         "hook":"A vague thesis makes your whole essay harder to follow.", "concept":"Answer the task directly, then state your position in one precise sentence.",
         "weak":"This essay will discuss both views about working from home.",
         "strong":"Although remote work can reduce collaboration, I believe its flexibility and time savings make it beneficial overall.",
-        "hook_question":"What position does this thesis actually take?",
+        "hook_question":"Can you find the writer’s opinion?",
         "chain":["Identify both views","Choose a position","Give two reasons","Write one sentence"],
         "question":"What must a strong thesis include?", "answers":["A clear position","A memorised hook","Every example"]
     },
@@ -77,7 +77,7 @@ DEMO_LESSONS = [
         "hook":"Your example may be too general to support your idea.", "concept":"Name a realistic group, action, and result instead of saying something helps everyone.",
         "weak":"Technology helps students learn better.",
         "strong":"Recorded university lectures let students replay difficult explanations, helping them review concepts at their own pace.",
-        "hook_question":"Why is ‘helps students’ not a specific example?",
+        "hook_question":"Is this example specific enough?",
         "chain":["Choose a group","Name the action","Show the result","Link to the claim"],
         "question":"Which detail makes an example specific?", "answers":["A concrete action","A long introduction","An idiom"]
     },
@@ -86,7 +86,7 @@ DEMO_LESSONS = [
         "hook":"Using furthermore everywhere does not create real cohesion.", "concept":"Repeat the key idea naturally and show the logical relationship between sentences.",
         "weak":"Furthermore, cars cause traffic. Furthermore, they create pollution.",
         "strong":"Heavy car use not only increases congestion but also worsens urban air quality through exhaust emissions.",
-        "hook_question":"Do these two ‘furthermore’ sentences really connect?",
+        "hook_question":"Do these ideas really connect?",
         "chain":["Keep one topic","Show the relationship","Use precise reference","Remove repetition"],
         "question":"What creates cohesion?", "answers":["A clear logical link","More connectors","Longer sentences"]
     },
@@ -95,7 +95,7 @@ DEMO_LESSONS = [
         "hook":"Do not introduce a brand-new argument in your conclusion.", "concept":"Restate your position and summarise the main reasons using fresh wording.",
         "weak":"In conclusion, this issue has many advantages and disadvantages.",
         "strong":"In conclusion, cities should prioritise public transport because it reduces congestion and improves access to work.",
-        "hook_question":"What clear position does this conclusion give?",
+        "hook_question":"What’s wrong with this conclusion?",
         "chain":["Return to the question","Restate your position","Summarise reasons","Add no new idea"],
         "question":"What should a conclusion avoid?", "answers":["A new argument","A clear position","A short summary"]
     },
@@ -105,7 +105,7 @@ DEMO_LESSONS = [
         "concept":"Choose one controlling idea and make every supporting sentence develop it.",
         "weak":"There are many issues with cities, and public transport is also important.",
         "strong":"Reliable public transport improves access to employment for low-income urban residents.",
-        "hook_question":"How many ideas are competing in this topic sentence?",
+        "hook_question":"Is this paragraph trying too much?",
         "chain":["Choose one main idea","State it directly","Remove extra topics","Develop that idea"],
         "question":"What controls a focused paragraph?", "answers":["One central idea","Several broad topics","A rhetorical question"]
     },
@@ -115,7 +115,7 @@ DEMO_LESSONS = [
         "concept":"Use cautious language such as can, often, or in many cases when exceptions exist.",
         "weak":"Online education always gives every student better results.",
         "strong":"Online education can improve outcomes for students who need flexible access to lessons.",
-        "hook_question":"Can ‘always’ and ‘every student’ really be defended?",
+        "hook_question":"Is this claim too strong?",
         "chain":["Find the absolute claim","Check for exceptions","Add a qualifier","Keep the position clear"],
         "question":"Which word makes a claim more cautious?", "answers":["Can","Always","Every"]
     },
@@ -125,7 +125,7 @@ DEMO_LESSONS = [
         "concept":"Underline each instruction, assign one main idea to each, and check both in the conclusion.",
         "weak":"This essay explains why people move to cities but ignores whether this is positive.",
         "strong":"People move to cities for employment, and this trend is largely positive because it expands access to services.",
-        "hook_question":"Which half of this two-part task is missing?",
+        "hook_question":"Did you answer the whole question?",
         "chain":["Underline both questions","Plan one answer each","Develop both answers","Check the conclusion"],
         "question":"What should you do with a two-part task?", "answers":["Answer both parts","Choose one part","Combine them vaguely"]
     },
