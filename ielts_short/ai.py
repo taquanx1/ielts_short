@@ -50,7 +50,7 @@ class AICompiler:
 
 EXTRACTION_PROMPT = """Analyze an XHS note using its text, images, and popular comments. Output factual source claims, techniques, examples, learner questions, and ranked original video angles. Comments indicate learner interests, never factual evidence. Mark suitable only for IELTS WRITING instruction. Do not translate/reproduce the note as a script."""
 LESSON_PROMPT = """Create one original 30-60 second IELTS writing micro-lesson in English. Exactly one learning objective, at most three concepts. IELTS examples must be English. Never promise a band score or teach an unsupported source claim. Prefer a weak/strong example and a retrieval question."""
-STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card that asks a direct learner question. Scene 2 must immediately show and read the key weak example using sentence_highlight; do not add background or definitions between the question and example. Use only title_card, sentence_highlight, reasoning_chain, before_after, quiz, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates. Include one quiz."""
+STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card that asks a direct learner question. Scene 2 must immediately show and read the key weak example using sentence_highlight; do not add background or definitions between the question and example. The final CTA narration must end by speaking this exact sentence: 'Subscript for new tip everyday from DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, quiz, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates. Include one quiz."""
 
 
 DEMO_LESSONS = [
@@ -146,12 +146,12 @@ def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, Lesson
         weak_example=spec["weak"], strong_example=spec["strong"], retrieval_question=spec["question"],
     )
     storyboard = Storyboard(duration_target=38, scenes=[
-        {"id":"scene_01","type":"title_card","duration":5,"narration":"Can you spot the problem in this IELTS sentence?","title":"Can you spot the problem?","subtitle":spec["topic"]},
+        {"id":"scene_01","type":"title_card","duration":2,"narration":"Can you spot the problem in this IELTS sentence?","title":"Can you spot the problem?","subtitle":spec["topic"]},
         {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Weak example: {lesson.weak_example} The key idea is unclear.","text":lesson.weak_example,"highlight":"too vague or repetitive"},
         {"id":"scene_03","type":"reasoning_chain","duration":10,"narration":f"Follow four steps: {spec['chain'][0]}; {spec['chain'][1]}; {spec['chain'][2]}; and {spec['chain'][3]}.","nodes":spec["chain"]},
         {"id":"scene_04","type":"before_after","duration":11,"narration":f"Now the improved example: {lesson.strong_example} This version makes the support explicit.","before":lesson.weak_example,"after":lesson.strong_example},
         {"id":"scene_05","type":"quiz","duration":7,"narration":f"{lesson.retrieval_question} The correct answer is {spec['answers'][0]}.","question":lesson.retrieval_question,"answers":spec["answers"],"correct_index":0},
-        {"id":"scene_06","type":"cta","duration":5,"narration":"Save this lesson, then practise the method in one paragraph today.","title":spec["topic"],"subtitle":"Practise one improvement today"},
+        {"id":"scene_06","type":"cta","duration":7,"narration":"Save this lesson, then practise the method in one paragraph today. Subscript for new tip everyday from DearKiwi.com","title":spec["topic"],"subtitle":"Practise one improvement today"},
     ])
     return extraction, lesson, storyboard
 

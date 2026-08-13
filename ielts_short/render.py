@@ -173,9 +173,9 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
     elif t == "cta":
         _text(draw, (540, 690), scene.title, 76, ACCENT, True, 900, 25, "mm")
         _text(draw, (540, 1050), scene.subtitle, 48, INK, False, 820, 18, "mm")
-        _text(draw, (540, 1375), "Subscript for new tip everyday", 43, INK, True, 900, 16, "mm")
-        _text(draw, (540, 1465), "DearKiwi.com", 48, ACCENT, True, 850, 16, "mm")
-        _text(draw, (540, 1535), "SAVE • PRACTISE • IMPROVE", 28, MUTED, True, 850, anchor="mm")
+        _text(draw, (540, 1180), "Subscript for new tip everyday", 43, INK, True, 900, 16, "mm")
+        _text(draw, (540, 1270), "DearKiwi.com", 48, ACCENT, True, 850, 16, "mm")
+        _text(draw, (540, 1335), "SAVE • PRACTISE • IMPROVE", 28, MUTED, True, 850, anchor="mm")
     return image
 
 
@@ -200,7 +200,8 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         tts_usage.append(usage)
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio)], capture_output=True, text=True, check=True)
         audio_duration = float(probe.stdout.strip())
-        scene.duration = max(scene.duration, audio_duration + 1.0)
+        reading_pause = 0.2 if index == 0 else 1.0
+        scene.duration = max(scene.duration, audio_duration + reading_pause)
         subtitle_events = _write_subtitles(subtitle, scene.narration, audio_duration)
         base_image = Image.open(still).convert("RGB")
         segment_clips = []
