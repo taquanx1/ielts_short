@@ -1,8 +1,12 @@
 import json
 from pathlib import Path
 
-from ielts_short.ai import demo_compile
+import pytest
+
+from ielts_short.ai import DEMO_HOOKS, HOOK_IDEA_SEEDS, demo_compile
+from ielts_short.pipeline import candidate_document, remove_question_scenes
 from ielts_short.qa import inspect_video
+from ielts_short.render import narrated_scene_duration
 from ielts_short.source import normalize
 
 
@@ -23,7 +27,8 @@ def test_normalization_and_storyboard(tmp_path):
     extraction, lesson, storyboard = demo_compile(note)
     assert extraction.suitable
     assert lesson.example_language == "en"
-    assert len(storyboard.scenes) == 6
+    assert len(storyboard.scenes) == 5
+    assert all(scene.type != "quiz" for scene in storyboard.scenes)
     assert 30 <= sum(s.duration for s in storyboard.scenes) <= 60
 
 
@@ -32,3 +37,33 @@ def test_non_writing_is_skipped(tmp_path):
     extraction, _, _ = demo_compile(note)
     assert not extraction.suitable
 
+
+def test_demo_hooks_are_unique_and_derived_from_seed_bank(tmp_path):
+    note = sample_note(tmp_path)
+    hooks = [demo_compile(note, variant)[2].scenes[0].title for variant in range(len(DEMO_HOOKS))]
+    assert hooks == DEMO_HOOKS
+    assert len(set(hooks)) == len(DEMO_HOOKS)
+    assert len(HOOK_IDEA_SEEDS) == 10
+    assert all(hook not in HOOK_IDEA_SEEDS for hook in hooks)
+
+
+def test_question_scenes_are_removed_from_generated_storyboards(tmp_path):
+    note = sample_note(tmp_path)
+    storyboard = demo_compile(note)[2]
+    remove_question_scenes(storyboard)
+    assert all(scene.type != "quiz" for scene in storyboard.scenes)
+    assert sum(scene.duration for scene in storyboard.scenes) >= 30
+
+
+def test_non_narration_tail_is_less_than_one_second():
+    assert narrated_scene_duration(4.0, 0) - 4.0 == pytest.approx(0.2)
+    assert narrated_scene_duration(4.0, 1) - 4.0 < 1.0
+
+
+def test_candidate_metadata_is_centralized(tmp_path):
+    note = sample_note(tmp_path)
+    extraction, lesson, storyboard = demo_compile(note)
+    record = candidate_document(note, extraction, lesson, storyboard, "demo")
+    assert record["status"] == "candidate"
+    assert record["source"]["source_id"] == "abc123"
+    assert record["ranking"]["score"] is None

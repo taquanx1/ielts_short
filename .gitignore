@@ -6,4 +6,5 @@ outputs/
 .cache/
 *.pyc
 .env
+config.yaml
 .DS_Store

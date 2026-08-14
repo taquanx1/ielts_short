@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -27,6 +27,7 @@ class SourceNote(BaseModel):
     comments: List[SourceComment] = Field(default_factory=list)
     engagement: Engagement = Field(default_factory=Engagement)
     provenance: Dict[str, str] = Field(default_factory=dict)
+    curated_content: Dict[str, Any] = Field(default_factory=dict)
 
 
 class VideoAngle(BaseModel):
@@ -136,4 +137,3 @@ class QAReport(BaseModel):
     status: Literal["pass", "fail", "needs_review"]
     checks: Dict[str, str]
     issues: List[QAIssue] = Field(default_factory=list)
-

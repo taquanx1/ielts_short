@@ -1,17 +1,21 @@
 from __future__ import annotations
 
-import json
+import math
 import re
 import shutil
 import subprocess
+import wave
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .config import ElevenLabsConfig
 from .models import Storyboard
 from .tts import elevenlabs_speech
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
+MAX_NON_NARRATION_SECONDS = 0.9
 BG = "#fffef8"
 CARD = "#ffffff"
 INK = "#182238"
@@ -118,21 +122,89 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return events
 
 
-def _caption_frame(base: Image.Image, text: str) -> Image.Image:
-    image = base.convert("RGBA")
-    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    panel = ImageDraw.Draw(overlay)
-    panel.rounded_rectangle((45, 1378, 1035, 1653), 28, fill=(72, 78, 86, 128))
-    image = Image.alpha_composite(image, overlay).convert("RGB")
-    draw = ImageDraw.Draw(image)
+def _caption_overlay(text: str) -> Image.Image:
+    """Return a transparent full-frame subtitle layer."""
+    image = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     size = 62
+    measure = ImageDraw.Draw(image)
     while size >= 52:
         font = _font(size, True)
-        if draw.textbbox((0, 0), text, font=font)[2] <= 890:
+        if measure.textbbox((0, 0), text, font=font)[2] <= 890:
             break
         size -= 2
+    bbox = measure.textbbox((0, 0), text, font=font)
+    text_height = bbox[3] - bbox[1]
+    panel_height = round(text_height * 1.5)
+    center_y = 1515
+    panel = ImageDraw.Draw(image)
+    panel.rounded_rectangle(
+        (45, center_y - panel_height // 2, 1035, center_y + panel_height // 2),
+        min(28, panel_height // 3), fill=(72, 78, 86, 128),
+    )
+    draw = ImageDraw.Draw(image)
     draw.text((540, 1515), text, font=font, fill="#ffffff", anchor="mm")
     return image
+
+
+def _caption_frame(base: Image.Image, text: str) -> Image.Image:
+    return Image.alpha_composite(base.convert("RGBA"), _caption_overlay(text)).convert("RGB")
+
+
+def _scene_content_region(scene) -> tuple[int, int, int, int]:
+    """Return one complete visual group that enters once and then remains visible."""
+    if scene.type == "title_card":
+        return (55, 350, 970, 900)
+    if scene.type == "sentence_highlight":
+        return (55, 350, 970, 1080)
+    if scene.type == "reasoning_chain":
+        return (55, 230, 970, 1210)
+    if scene.type == "before_after":
+        return (55, 220, 970, 1300)
+    if scene.type == "quiz":
+        return (55, 280, 970, 1120)
+    return (55, 85, 970, 1275)
+
+
+def _slide_filter(scene, scene_index: int) -> str:
+    """Slide the complete scene content in once; keep header and captions stationary."""
+    x, y, width, height = _scene_content_region(scene)
+    start, end = 0.14, 0.52
+    if scene_index % 2:
+        position = f"if(lt(t,{start}),-{width},if(lt(t,{end}),-{width}+({x}+{width})*(t-{start})/({end}-{start}),{x}))"
+    else:
+        position = f"if(lt(t,{start}),W,if(lt(t,{end}),W-(W-{x})*(t-{start})/({end}-{start}),{x}))"
+    return (
+        f"[0:v]scale={WIDTH}:{HEIGHT}[page];"
+        f"[1:v]scale={width}:{height}[element];"
+        f"[2:v]scale={WIDTH}:{HEIGHT},format=rgba[caption];"
+        f"[page][element]overlay=x='{position}':y={y}:eval=frame[entered];"
+        f"[entered][caption]overlay=0:0,format=yuv420p[out]"
+    )
+
+
+def _write_transition_sfx(path: Path, duration: float) -> None:
+    """Create one quiet deterministic whoosh for the scene entrance."""
+    rate = 44100
+    samples = [0.0] * max(1, int(duration * rate))
+    effect_length = int(0.22 * rate)
+    start = int(0.14 * rate)
+    for i in range(effect_length):
+        target = start + i
+        if target >= len(samples):
+            break
+        progress = i / effect_length
+        envelope = math.sin(math.pi * progress) * (1 - progress)
+        frequency = 900 - 520 * progress
+        samples[target] += 0.10 * envelope * math.sin(2 * math.pi * frequency * i / rate)
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(rate)
+        pcm = bytearray()
+        for sample in samples:
+            value = max(-32767, min(32767, int(sample * 32767)))
+            pcm.extend(value.to_bytes(2, "little", signed=True))
+        audio.writeframes(bytes(pcm))
 
 
 def draw_scene(scene, index: int, total: int) -> Image.Image:
@@ -204,8 +276,15 @@ def draw_scene(scene, index: int, total: int) -> Image.Image:
     return image
 
 
+def narrated_scene_duration(audio_duration: float, scene_index: int) -> float:
+    """Keep every post-narration visual tail safely below one encoded second."""
+    tail = 0.2 if scene_index == 0 else MAX_NON_NARRATION_SECONDS
+    return audio_duration + tail
+
+
 def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir: Path,
-                 voice_id: str, tts_model: str, speech_speed: float = 1.0) -> dict:
+                 voice_id: str, tts_model: str, speech_speed: float = 1.0,
+                 tts_config: Optional[ElevenLabsConfig] = None) -> dict:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is required but was not found")
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -214,6 +293,7 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
     audio_clips = []
     tts_usage = []
     timestamps = []
+    subtitles = {}
     cursor = 0.0
     for index, scene in enumerate(storyboard.scenes):
         still = work_dir / f"{index+1:02d}.png"
@@ -221,24 +301,55 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         audio = audio_dir / f"{index+1:02d}.mp3"
         subtitle = work_dir / f"{index+1:02d}.ass"
         draw_scene(scene, index, len(storyboard.scenes)).save(still)
-        usage = elevenlabs_speech(scene.narration, audio, voice_id, tts_model, speech_speed)
+        usage = elevenlabs_speech(scene.narration, audio, voice_id, tts_model, speech_speed, tts_config)
         tts_usage.append(usage)
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio)], capture_output=True, text=True, check=True)
         audio_duration = float(probe.stdout.strip())
-        reading_pause = 0.2 if index == 0 else 1.0
-        scene.duration = max(scene.duration, audio_duration + reading_pause)
+        # Scene timing is governed by measured speech. Never retain nominal padding
+        # that could create a non-narrated tail longer than one second.
+        scene.duration = narrated_scene_duration(audio_duration, index)
         subtitle_events = _write_subtitles(subtitle, scene.narration, audio_duration)
+        sfx = work_dir / f"{index+1:02d}_transitions.wav"
+        _write_transition_sfx(sfx, scene.duration)
         base_image = Image.open(still).convert("RGB")
         segment_clips = []
         for event_index, event in enumerate(subtitle_events):
             caption_still = work_dir / f"{index+1:02d}_caption_{event_index+1:02d}.png"
+            blank_still = work_dir / f"{index+1:02d}_blank_{event_index+1:02d}.png"
+            element_still = work_dir / f"{index+1:02d}_element_{event_index+1:02d}.png"
+            caption_overlay = work_dir / f"{index+1:02d}_caption_overlay_{event_index+1:02d}.png"
             caption_clip = work_dir / f"{index+1:02d}_caption_{event_index+1:02d}.mp4"
-            _caption_frame(base_image, event["text"]).save(caption_still)
-            subprocess.run([
-                "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(caption_still),
-                "-t", str(event["end"] - event["start"]), "-r", str(FPS),
-                "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", str(caption_clip)
-            ], check=True)
+            caption_image = _caption_frame(base_image, event["text"])
+            caption_image.save(caption_still)
+            if event_index == 0:
+                x, y, region_width, region_height = _scene_content_region(scene)
+                # Extract from the clean page so the moving layer contains the whole
+                # textbook group but never contains a fragment of the fixed subtitle.
+                element = base_image.crop((x, y, x + region_width, y + region_height))
+                blank_base = base_image.copy()
+                blank_draw = ImageDraw.Draw(blank_base)
+                blank_draw.rectangle(
+                    (x, y, x + region_width, y + region_height),
+                    fill="#e5e7eb" if scene.type == "cta" else BG,
+                )
+                blank_base.save(blank_still)
+                element.save(element_still)
+                _caption_overlay(event["text"]).save(caption_overlay)
+                subprocess.run([
+                    "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(blank_still),
+                    "-loop", "1", "-i", str(element_still),
+                    "-loop", "1", "-i", str(caption_overlay),
+                    "-t", str(event["end"] - event["start"]), "-r", str(FPS),
+                    "-filter_complex", _slide_filter(scene, index), "-map", "[out]",
+                    "-c:v", "libx264", "-preset", "veryfast", str(caption_clip)
+                ], check=True)
+            else:
+                subprocess.run([
+                    "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(caption_still),
+                    "-t", str(event["end"] - event["start"]), "-r", str(FPS),
+                    "-vf", f"scale={WIDTH}:{HEIGHT},format=yuv420p",
+                    "-c:v", "libx264", "-preset", "veryfast", str(caption_clip)
+                ], check=True)
             segment_clips.append(caption_clip)
         pause_duration = max(0.05, scene.duration - audio_duration)
         pause_clip = work_dir / f"{index+1:02d}_caption_pause.mp4"
@@ -253,14 +364,15 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         silent_scene = work_dir / f"{index+1:02d}_silent.mp4"
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(segment_list), "-c", "copy", str(silent_scene)], check=True)
         subprocess.run([
-            "ffmpeg", "-y", "-loglevel", "error", "-i", str(silent_scene), "-i", str(audio),
-            "-t", str(scene.duration), "-af", "apad", "-c:v", "copy", "-c:a", "aac", "-shortest", str(clip)
+            "ffmpeg", "-y", "-loglevel", "error", "-i", str(silent_scene), "-i", str(audio), "-i", str(sfx),
+            "-t", str(scene.duration), "-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest,apad[mixed]",
+            "-map", "0:v", "-map", "[mixed]", "-c:v", "copy", "-c:a", "aac", "-shortest", str(clip)
         ], check=True)
         clips.append(clip)
         audio_clips.append(audio)
-        (work_dir / f"{index+1:02d}_subtitles.json").write_text(json.dumps(subtitle_events, indent=2), encoding="utf-8")
+        subtitles[scene.id] = subtitle_events
         words = scene.narration.split()
-        step = scene.duration / max(len(words), 1)
+        step = audio_duration / max(len(words), 1)
         timestamps.extend({"word":word, "start":round(cursor+i*step,3), "end":round(cursor+(i+1)*step,3), "scene_id":scene.id} for i,word in enumerate(words))
         cursor += scene.duration
     concat = work_dir / "concat.txt"
@@ -270,7 +382,6 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
     audio_concat = audio_dir / "concat.txt"
     audio_concat.write_text("".join(f"file '{p.resolve()}'\n" for p in audio_clips), encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(audio_concat), "-c:a", "pcm_s16le", str(audio_dir / "narration.wav")], check=True)
-    (audio_dir / "timestamps.json").write_text(json.dumps(timestamps, indent=2), encoding="utf-8")
     aggregate = {
         "provider":"elevenlabs", "model":tts_model, "speed":speech_speed,
         "characters":sum(x["characters"] for x in tts_usage),
@@ -279,6 +390,8 @@ def render_video(storyboard: Storyboard, output: Path, work_dir: Path, audio_dir
         "elapsed_seconds":round(sum(x["elapsed_seconds"] for x in tts_usage), 3),
         "requests":len(tts_usage), "request_details":tts_usage,
         "video_duration_seconds":round(sum(s.duration for s in storyboard.scenes), 3),
+        "maximum_non_narration_seconds": MAX_NON_NARRATION_SECONDS,
+        "word_timestamps": timestamps,
+        "subtitle_events": subtitles,
     }
-    (audio_dir / "usage.json").write_text(json.dumps(aggregate, indent=2), encoding="utf-8")
     return aggregate

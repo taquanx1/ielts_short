@@ -47,13 +47,22 @@ def _flatten_comments(items: list) -> list[SourceComment]:
 def normalize(raw: dict, origin: Path) -> SourceNote:
     interaction = (raw.get("metadata") or {}).get("interaction") or {}
     photos = raw.get("photos") or []
-    note_id = str(raw.get("note_id") or hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()[:24])
+    note_id = str(raw.get("note_id") or raw.get("slug") or raw.get("id") or hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()[:24])
+    curated = {}
+    if raw.get("tip") and raw.get("weak_example") and raw.get("band7_example"):
+        curated = {
+            key: raw[key] for key in (
+                "slug", "module", "task", "criterion", "priority", "lesson_question", "tip",
+                "band6_problem", "band7_target", "micro_method", "weak_example", "band7_example",
+                "quick_check", "why_it_moves_6_to_7", "sources",
+            ) if key in raw
+        }
     return SourceNote(
         source_id=note_id,
         source_url=str(raw.get("note_url") or ""),
-        title=str(raw.get("title") or ""),
-        description=str(raw.get("desc") or raw.get("description") or ""),
-        tags=[str(x) for x in raw.get("tags") or []],
+        title=str(raw.get("title") or raw.get("lesson_question") or raw.get("slug") or ""),
+        description=str(raw.get("desc") or raw.get("description") or raw.get("tip") or ""),
+        tags=[str(x) for x in raw.get("tags") or [raw.get("task"), raw.get("criterion")] if x],
         image_urls=[str(p.get("url")) for p in photos if isinstance(p, dict) and p.get("url")],
         comments=_flatten_comments(raw.get("comments") or []),
         engagement=Engagement(
@@ -63,6 +72,7 @@ def normalize(raw: dict, origin: Path) -> SourceNote:
             comments=int(interaction.get("comment_count") or 0),
         ),
         provenance={"input_file": str(origin), "platform": str(raw.get("platform") or "xhs")},
+        curated_content=curated,
     )
 
 
@@ -84,4 +94,3 @@ def cache_images(note: SourceNote, cache_root: Path) -> SourceNote:
                     continue
             paths.append(str(path.resolve()))
     return note.model_copy(update={"image_paths": paths})
-

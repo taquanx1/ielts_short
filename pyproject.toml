@@ -8,6 +8,7 @@ dependencies = [
   "openai>=2.0",
   "pillow>=9.0",
   "pydantic>=2.7",
+  "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -15,4 +16,3 @@ dev = ["pytest>=8.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-

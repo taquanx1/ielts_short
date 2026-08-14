@@ -16,8 +16,8 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class AICompiler:
-    def __init__(self, model: str = "gpt-5-mini"):
-        self.client = OpenAI()
+    def __init__(self, model: str = "gpt-5-mini", api_key_env: str = "OPENAI_API_KEY"):
+        self.client = OpenAI(api_key=os.getenv(api_key_env))
         self.model = model
 
     def _parse(self, schema: Type[T], instructions: str, content: list[dict]) -> T:
@@ -50,7 +50,23 @@ class AICompiler:
 
 EXTRACTION_PROMPT = """Analyze an XHS note using its text, images, and popular comments. Output factual source claims, techniques, examples, learner questions, and ranked original video angles. Comments indicate learner interests, never factual evidence. Mark suitable only for IELTS WRITING instruction. Do not translate/reproduce the note as a script."""
 LESSON_PROMPT = """Create one original 30-60 second IELTS writing micro-lesson in English. Exactly one learning objective, at most three concepts. IELTS examples must be English. Never promise a band score or teach an unsupported source claim. Prefer a weak/strong example and a retrieval question."""
-STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card with a short, eye-catching question in simple English. Keep it broad and instantly understandable; it does not need to quote or tightly describe the example. Aim for 4-8 words. Scene 2 must immediately show and read the key weak example using sentence_highlight; do not add background or definitions between the question and example. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, quiz, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates. Include one quiz."""
+HOOK_IDEA_SEEDS = [
+    "Want a Band 7 in IELTS Writing? Don’t miss this tip.",
+    "If you’re aiming for Band 7+, stop making this writing mistake.",
+    "This one IELTS Writing trick could push you closer to Band 7.",
+    "Still stuck at Band 6.5? This might be why.",
+    "Want to turn your IELTS Writing from Band 6 to Band 7? Watch this.",
+    "Most IELTS candidates lose marks here without realizing it.",
+    "Before your next IELTS Writing test, you need to know this.",
+    "If Band 7 is your goal, never do this in IELTS Writing.",
+    "Your IELTS Writing score may be lower because of this one mistake.",
+    "Here’s what Band 7 IELTS essays do differently.",
+]
+
+STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card with a new, short, eye-catching hook inspired by one of the hook idea seeds below. Preserve the seed's curiosity and Band 7 aspiration, but rewrite it for this lesson; do not copy a seed verbatim and do not guarantee a score. Make the hook different for every video and keep it instantly understandable. Scene 2 must immediately show and read the key weak example using sentence_highlight; do not add background or definitions between the hook and example. Do not create a quiz, retrieval-question, or QUICK CHECK scene. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates.
+
+Hook idea seeds:
+""" + "\n".join(f"- {seed}" for seed in HOOK_IDEA_SEEDS)
 
 
 DEMO_LESSONS = [
@@ -129,16 +145,101 @@ DEMO_LESSONS = [
         "chain":["Underline both questions","Plan one answer each","Develop both answers","Check the conclusion"],
         "question":"What should you do with a two-part task?", "answers":["Answer both parts","Choose one part","Combine them vaguely"]
     },
+    {
+        "topic":"Explaining evidence", "objective":"Explain how an example supports the paragraph’s main claim.",
+        "hook":"An example alone does not finish your argument.", "concept":"After an example, add one sentence explaining why the result supports your main idea.",
+        "weak":"For example, many companies allow remote work.",
+        "strong":"For example, many companies allow remote work, which reduces commuting time and gives employees more time for family responsibilities.",
+        "hook_question":"Could one missing link lower your score?",
+        "chain":["State the claim","Give an example","Explain the result","Link it back"],
+        "question":"What should follow an example?", "answers":["A link to the claim","A new topic","Another introduction"]
+    },
+    {
+        "topic":"Using precise references", "objective":"Replace an unclear pronoun with a precise reference to the intended idea.",
+        "hook":"Vague words such as this and it can hide your logic.", "concept":"Name the exact action or result when a pronoun could refer to more than one idea.",
+        "weak":"Cities build more roads, but this does not solve it.",
+        "strong":"Building additional roads does not solve long-term congestion because it can encourage more people to drive.",
+        "hook_question":"What do stronger IELTS essays name clearly?",
+        "chain":["Find the vague pronoun","Identify its meaning","Name the exact idea","Check the logic"],
+        "question":"When is a pronoun unclear?", "answers":["When it has several possible meanings","When it is short","When it begins a sentence"]
+    },
+    {
+        "topic":"Choosing formal vocabulary", "objective":"Replace informal wording with clear, natural academic vocabulary.",
+        "hook":"Informal words can make a strong idea sound imprecise.", "concept":"Replace conversational words with precise alternatives, without forcing rare or unnatural vocabulary.",
+        "weak":"A lot of kids get bad results because schools do not have enough stuff.",
+        "strong":"Many students achieve poor results because their schools lack essential learning resources.",
+        "hook_question":"Before Band 7, fix informal vocabulary.",
+        "chain":["Find casual wording","Identify the exact meaning","Choose a natural alternative","Keep the sentence clear"],
+        "question":"What makes vocabulary effective?", "answers":["Precision and natural use","The longest possible word","Memorised expressions"]
+    },
+    {
+        "topic":"Removing redundant wording", "objective":"Make an IELTS sentence more concise by removing repeated meaning.",
+        "hook":"Repeated meaning can weaken an otherwise clear sentence.", "concept":"Keep the strongest expression and delete words that repeat the same idea.",
+        "weak":"This policy is essential and necessary for future planning ahead.",
+        "strong":"This policy is essential for future planning.",
+        "hook_question":"Could repeated words lower your score?",
+        "chain":["Find repeated meaning","Keep the precise phrase","Delete the duplication","Read for clarity"],
+        "question":"What should concise writing remove?", "answers":["Repeated meaning","Specific evidence","Clear reasoning"]
+    },
+    {
+        "topic":"Using concession", "objective":"Acknowledge an opposing point without weakening the main position.",
+        "hook":"A balanced argument can still express a decisive position.", "concept":"Use although to recognize a valid limitation, then make your main judgment clear.",
+        "weak":"Public transport is expensive. It is always the best solution.",
+        "strong":"Although public transport requires substantial investment, it remains an effective long-term solution to urban congestion.",
+        "hook_question":"What do balanced Band 7 arguments include?",
+        "chain":["Identify a limitation","Acknowledge it briefly","State your judgment","Support the position"],
+        "question":"What does concession demonstrate?", "answers":["Balanced evaluation","An uncertain opinion","A new topic"]
+    },
+    {
+        "topic":"Fixing comma splices", "objective":"Correctly join two complete ideas instead of separating them with only a comma.",
+        "hook":"One small punctuation error can blur a strong argument.", "concept":"Join complete clauses with a conjunction or semicolon, or separate them into two sentences.",
+        "weak":"Online learning is flexible, it can also feel isolating.",
+        "strong":"Online learning is flexible, but it can also feel isolating.",
+        "hook_question":"Before your test, fix this punctuation mistake.",
+        "chain":["Find both complete clauses","Choose their relationship","Add a conjunction","Check the punctuation"],
+        "question":"Can a comma join two clauses alone?", "answers":["No","Always","Only in conclusions"]
+    },
+    {
+        "topic":"Varying sentence openings", "objective":"Improve paragraph flow by avoiding the same sentence opening repeatedly.",
+        "hook":"Repeated sentence openings can make good ideas sound mechanical.", "concept":"Vary how sentences begin while keeping the logical subject and relationship clear.",
+        "weak":"Governments should fund buses. Governments should improve routes. Governments should reduce fares.",
+        "strong":"Governments should fund reliable buses. By improving routes and reducing fares, they can make public transport accessible to more residents.",
+        "hook_question":"Does your paragraph sound too repetitive?",
+        "chain":["Spot repeated openings","Combine related ideas","Vary the structure","Preserve clear meaning"],
+        "question":"Why vary sentence openings?", "answers":["To improve flow","To hide the subject","To make every sentence longer"]
+    },
+]
+
+
+DEMO_HOOKS = [
+    "Want Band 7? Build stronger arguments.",
+    "Aiming for Band 7+? Fix your thesis.",
+    "Could specific examples lift your writing?",
+    "Still at Band 6.5? Check your cohesion.",
+    "Want Band 7? Sharpen your conclusion.",
+    "Many candidates lose marks in topic sentences.",
+    "Before test day, soften absolute claims.",
+    "Band 7 goal? Answer every task part.",
+    "Could one vague claim lower your score?",
+    "What do stronger IELTS essays do differently?",
+    "Before Band 7, fix informal vocabulary.",
+    "Could repeated words lower your score?",
+    "What do balanced Band 7 arguments include?",
+    "Before your test, fix this punctuation mistake.",
+    "Does your paragraph sound too repetitive?",
 ]
 
 
 def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, LessonPlan, Storyboard]:
+    if note.curated_content:
+        return compile_curated_tip(note, variant)
     writing_terms = " ".join([note.title, note.description, *note.tags]).lower()
     suitable = any(x in writing_terms for x in ("写作", "作文", "task 2", "writing", "大作文", "小作文"))
     title_tags = " ".join([note.title, *note.tags]).lower()
     if any(x in title_tags for x in ("口语", "阅读", "speaking", "reading")):
         suitable = False
     spec = DEMO_LESSONS[variant % len(DEMO_LESSONS)]
+    hook = DEMO_HOOKS[variant % len(DEMO_HOOKS)]
     extraction = Extraction(
         suitable=suitable,
         suitability_reason="Contains an IELTS writing signal." if suitable else "No clear IELTS writing lesson signal.",
@@ -154,15 +255,65 @@ def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, Lesson
         weak_example=spec["weak"], strong_example=spec["strong"], retrieval_question=spec["question"],
     )
     storyboard = Storyboard(duration_target=38, scenes=[
-        {"id":"scene_01","type":"title_card","duration":2,"narration":spec["hook_question"],"title":spec["hook_question"],"subtitle":spec["topic"]},
+        {"id":"scene_01","type":"title_card","duration":2,"narration":hook,"title":hook,"subtitle":spec["topic"]},
         {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Weak example: {lesson.weak_example} The key idea is unclear.","text":lesson.weak_example,"highlight":"too vague or repetitive"},
         {"id":"scene_03","type":"reasoning_chain","duration":10,"narration":f"Follow four steps: {spec['chain'][0]}; {spec['chain'][1]}; {spec['chain'][2]}; and {spec['chain'][3]}.","nodes":spec["chain"]},
         {"id":"scene_04","type":"before_after","duration":11,"narration":f"Now the improved example: {lesson.strong_example} This version makes the support explicit.","before":lesson.weak_example,"after":lesson.strong_example},
-        {"id":"scene_05","type":"quiz","duration":7,"narration":f"{lesson.retrieval_question} The correct answer is {spec['answers'][0]}.","question":lesson.retrieval_question,"answers":spec["answers"],"correct_index":0},
-        {"id":"scene_06","type":"cta","duration":7,"narration":"Follow for daily IELTS tips — and practice this tip free at DearKiwi.com","title":"Practice this tip free","subtitle":"DearKiwi.com"},
+        {"id":"scene_05","type":"cta","duration":7,"narration":"Follow for daily IELTS tips — and practice this tip free at DearKiwi.com","title":"Practice this tip free","subtitle":"DearKiwi.com"},
     ])
     return extraction, lesson, storyboard
 
 
-def ai_available() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY"))
+CURATED_HOOKS = {
+    "answer_every_part_of_the_prompt": "Want Band 7? Answer every task part.",
+    "state_a_clear_position_early": "Aiming for Band 7+? State your position.",
+    "develop_the_logic_chain": "Still at Band 6.5? Develop your logic.",
+    "use_specific_examples": "Band 7 essays use specific evidence.",
+    "fewer_ideas_more_depth": "Want Band 7? Develop fewer ideas deeply.",
+}
+
+
+def _mobile_text(text: str, limit: int = 175) -> str:
+    if len(text) <= limit:
+        return text
+    shortened = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return shortened + "."
+
+
+def compile_curated_tip(note: SourceNote, variant: int = 0) -> tuple[Extraction, LessonPlan, Storyboard]:
+    """Compile the curated Band 6→7 dataset without replacing it with demo content."""
+    data = note.curated_content
+    slug = str(data.get("slug") or note.source_id)
+    topic = slug.replace("_", " ").title()
+    method = [str(step) for step in data.get("micro_method") or []][:4]
+    while len(method) < 2:
+        method.append(str(data.get("tip") or "Apply the improvement clearly."))
+    weak = _mobile_text(str(data.get("weak_example") or data.get("band6_problem") or ""))
+    strong = _mobile_text(str(data.get("band7_example") or data.get("band7_target") or ""))
+    hook = CURATED_HOOKS.get(slug, str(data.get("lesson_question") or "Want stronger IELTS writing?"))
+    concept = str(data.get("tip") or "")
+    extraction = Extraction(
+        suitable=True,
+        suitability_reason="Curated IELTS writing Band 6 to Band 7 lesson.",
+        source_topic=f"IELTS writing: {topic}",
+        source_claims=[str(data.get("band7_target") or "")],
+        techniques=[concept], examples=[weak, strong], student_questions=[],
+        potential_video_angles=[VideoAngle(angle=topic, strength=.95)],
+    )
+    lesson = LessonPlan(
+        learning_objective=concept, hook=hook, concept=concept,
+        weak_example=weak, strong_example=strong,
+        retrieval_question=str(data.get("lesson_question") or "How can you improve this?"),
+    )
+    storyboard = Storyboard(duration_target=37, scenes=[
+        {"id":"scene_01","type":"title_card","duration":2,"narration":hook,"title":hook,"subtitle":str(data.get("criterion") or "IELTS Writing")},
+        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Here is the Band 6 problem: {weak}","text":weak,"highlight":_mobile_text(str(data.get("band6_problem") or "Needs clearer development"), 80)},
+        {"id":"scene_03","type":"reasoning_chain","duration":10,"narration":"Use these steps: " + "; ".join(method) + ".","nodes":method},
+        {"id":"scene_04","type":"before_after","duration":11,"narration":f"Now compare the Band 7 version: {strong}","before":weak,"after":strong},
+        {"id":"scene_05","type":"cta","duration":7,"narration":"Follow for daily IELTS tips — and practice this tip free at DearKiwi.com","title":"Practice this tip free","subtitle":"DearKiwi.com"},
+    ])
+    return extraction, lesson, storyboard
+
+
+def ai_available(api_key_env: str = "OPENAI_API_KEY") -> bool:
+    return bool(os.getenv(api_key_env))

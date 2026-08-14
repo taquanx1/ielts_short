@@ -9,13 +9,21 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     rows = []
-    for path in sorted(args.output.glob("*/manifest.json")):
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        usage = manifest.get("usage", {})
+    for directory in sorted(path for path in args.output.glob("video_*") if path.is_dir()):
+        path = directory / "video.optimized.json"
+        if not path.exists():
+            path = directory / "video.json"
+        if not path.exists():
+            continue
+        record = json.loads(path.read_text(encoding="utf-8"))
+        usage = record.get("usage") or {}
+        source = record.get("source") or {}
+        extraction = record.get("extraction") or {}
+        render = record.get("render") or {}
         rows.append({
-            "source_id": manifest.get("source_note_id"),
-            "topic": manifest.get("topic"),
-            "duration_seconds": manifest.get("duration"),
+            "source_id": source.get("source_id"),
+            "topic": extraction.get("source_topic"),
+            "duration_seconds": render.get("duration_seconds"),
             "wall_time_seconds": usage.get("wall_time_seconds"),
             "llm_cost_usd": usage.get("llm", {}).get("cost_usd"),
             "tts_characters": usage.get("tts", {}).get("characters"),
