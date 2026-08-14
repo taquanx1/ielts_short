@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IELTS Short Video Pipeline</title>
+  <style>
+    :root { --ink:#172238; --muted:#647083; --blue:#176b87; --green:#16845b; --line:#dbe4ea; --paper:#fffef8; --soft:#f3f7f8; }
+    * { box-sizing: border-box; }
+    body { margin:0; color:var(--ink); background:#edf2f4; font:16px/1.55 Arial, sans-serif; }
+    main { width:min(1120px, calc(100% - 32px)); margin:32px auto; padding:48px; background:var(--paper); box-shadow:0 18px 55px #24374618; border-radius:24px; }
+    h1 { margin:0; font-size:clamp(36px,6vw,68px); line-height:1.04; letter-spacing:-2px; }
+    h2 { margin:54px 0 18px; font-size:30px; }
+    h3 { margin:0 0 8px; font-size:19px; }
+    p { margin:8px 0; }
+    .eyebrow { color:var(--blue); font-weight:700; letter-spacing:2px; text-transform:uppercase; }
+    .lead { max-width:800px; margin-top:20px; color:var(--muted); font-size:20px; }
+    .flow { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:34px 0; align-items:stretch; }
+    .flow div { position:relative; padding:18px 14px; border:2px solid var(--line); border-radius:16px; background:white; font-weight:700; text-align:center; }
+    .flow div:not(:last-child)::after { content:"→"; position:absolute; right:-17px; top:50%; z-index:2; color:var(--blue); font-size:23px; transform:translateY(-50%); }
+    .steps { display:grid; gap:18px; counter-reset:step; }
+    .step { display:grid; grid-template-columns:58px 1fr; gap:18px; padding:22px; background:white; border:1px solid var(--line); border-radius:18px; }
+    .step::before { counter-increment:step; content:counter(step); display:grid; place-items:center; width:52px; height:52px; color:white; background:var(--blue); border-radius:50%; font-size:22px; font-weight:700; }
+    code { padding:2px 6px; border-radius:6px; background:#eaf0f3; }
+    pre { overflow:auto; padding:20px; color:#eaf5f7; background:#172238; border-radius:16px; line-height:1.5; }
+    pre code { padding:0; background:none; }
+    table { width:100%; border-collapse:collapse; background:white; }
+    th, td { padding:14px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    th { color:var(--blue); }
+    .callout { margin:24px 0; padding:22px; border-left:6px solid var(--green); border-radius:12px; background:#eaf7f1; }
+    .status { display:inline-block; padding:5px 10px; color:#076343; background:#d9f4e8; border-radius:999px; font-weight:700; }
+    footer { margin-top:56px; padding-top:20px; color:var(--muted); border-top:1px solid var(--line); }
+    @media (max-width:820px) { main{padding:28px 20px}.flow{grid-template-columns:1fr}.flow div:not(:last-child)::after{content:"↓";right:50%;top:auto;bottom:-25px;transform:translateX(50%)} }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">IELTS Short Compiler · v0.1</div>
+  <h1>How a source tip becomes a vertical video</h1>
+  <p class="lead">The pipeline plans the lesson first, records it as one rankable <code>video.json</code>, then synthesizes narration and deterministically renders a 1080×1920 textbook-style short.</p>
+
+  <section class="flow" aria-label="Pipeline overview">
+    <div>JSONL source</div><div>video.json</div><div>Retention optimizer</div><div>Render winner</div><div>QA + final.mp4</div>
+  </section>
+
+  <h2>Generation steps</h2>
+  <section class="steps">
+    <article class="step"><div><h3>Load configuration</h3><p><code>config.yaml</code> supplies paths, mode, OpenAI model, ElevenLabs voice and speech settings. The ElevenLabs credential must also be available through the configured value or environment variable.</p></div></article>
+    <article class="step"><div><h3>Read and normalize JSONL</h3><p>The compiler accepts a JSONL file or directory. XHS notes are normalized into source text, tags, engagement, comments, images and provenance. The curated Band 6→7 schema is also supported directly.</p></div></article>
+    <article class="step"><div><h3>Filter unsuitable records</h3><p>Only IELTS-writing records continue. Speaking, reading and unrelated notes are skipped. Comments remain learner-interest signals and are never treated as factual evidence.</p></div></article>
+    <article class="step"><div><h3>Compile the lesson idea</h3><p>The compiler creates one objective, a fresh hook, a Band 6/weak example, improvement steps, and a Band 7/strong example. Demo mode is deterministic; OpenAI mode uses validated structured outputs.</p></div></article>
+    <article class="step"><div><h3>Create the semantic storyboard</h3><p>The standard five-scene sequence is: hook → weak example → explanation chain → before/after comparison → DearKiwi CTA. Quiz scenes are removed.</p></div></article>
+    <article class="step"><div><h3>Write the rankable candidate</h3><p>Before expensive media work begins, the candidate directory receives <code>video.json</code> with <code>status: "candidate"</code>. Its <code>ranking</code> object contains placeholders for your score, rank and algorithm features.</p></div></article>
+    <article class="step"><div><h3>Run retention optimization</h3><p>The optimizer protects immutable teaching facts, extracts temporal features, runs hook, pacing, cognitive, narrative and grounding critics, creates four constrained mutation families, and selects candidates through a two-round Elo tournament. It records uncalibrated retention and hazard proxies, saves the audit trail under <code>optimization/</code>, and emits <code>video.optimized.json</code>.</p></div></article>
+    <article class="step"><div><h3>Generate narration</h3><p>ElevenLabs creates one MP3 per scene. Measured speech duration controls scene length. The hook receives 0.2 seconds of tail time and other scenes receive 0.9 seconds, keeping every non-narrated tail below one second.</p></div></article>
+    <article class="step"><div><h3>Render scenes and transitions</h3><p>Pillow draws textbook pages and compact subtitles. Each complete content group slides into its scene once with one subtle whoosh, then remains stationary. FFmpeg encodes and concatenates all scenes.</p></div></article>
+    <article class="step"><div><h3>Run deterministic QA</h3><p>QA checks the output file, 1080×1920 resolution, 9:16 aspect ratio, 30–60 second duration, audio stream, expected timing and basic on-screen text limits.</p></div></article>
+    <article class="step"><div><h3>Finalize the optimized record</h3><p><code>video.json</code> remains the baseline. The selected <code>video.optimized.json</code> receives final status, measured storyboard timing, QA, API usage, subtitles and word timestamps.</p></div></article>
+  </section>
+
+  <h2>Generate from the Band 6→7 dataset</h2>
+  <pre><code>python generate.py \
+  --input ./data/xhs/ielts_band6_to_7_top20_tips.jsonl \
+  --mode demo \
+  --videos 5 \
+  --output ./outputs/band6_to_7_batch</code></pre>
+
+  <h2>Use OpenAI compilation</h2>
+  <pre><code>export OPENAI_API_KEY="your_key"
+
+python generate.py \
+  --input ./data/xhs \
+  --mode openai \
+  --model gpt-5-mini \
+  --videos 5 \
+  --output ./outputs/openai_batch</code></pre>
+
+  <div class="callout"><strong>Ranking point:</strong> read the candidate’s <code>video.json</code> and score fields such as source engagement, topic, objective, hook, suitability, angle strength and examples. Write your result into <code>ranking.score</code>, <code>ranking.rank</code> and <code>ranking.features</code>.</div>
+
+  <h2>Candidate directory</h2>
+  <pre><code>video_001_&lt;source_id&gt;_&lt;timestamp&gt;/
+├── video.json              # immutable baseline candidate
+├── video.optimized.json    # tournament winner and final metadata
+├── optimization/           # original, generations, scores and report
+├── final.mp4
+├── assets/source_images/
+├── audio/                  # narration media
+└── scenes/                 # render frames, clips and transition media</code></pre>
+
+  <h2>Important video.json sections</h2>
+  <table>
+    <thead><tr><th>Section</th><th>Purpose</th><th>Available before render?</th></tr></thead>
+    <tbody>
+      <tr><td><code>source</code></td><td>Normalized input, engagement and provenance</td><td><span class="status">Yes</span></td></tr>
+      <tr><td><code>extraction</code></td><td>Suitability, topic, claims, techniques and candidate angles</td><td><span class="status">Yes</span></td></tr>
+      <tr><td><code>lesson</code></td><td>Objective, hook, concept and examples</td><td><span class="status">Yes</span></td></tr>
+      <tr><td><code>storyboard</code></td><td>Semantic scenes and narration</td><td><span class="status">Yes</span></td></tr>
+      <tr><td><code>ranking</code></td><td>Score, rank and algorithm-specific features</td><td><span class="status">Yes</span></td></tr>
+      <tr><td><code>render</code>, <code>qa</code>, <code>usage</code></td><td>Final media result and measurements</td><td>Added after render</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Summarize a completed batch</h2>
+  <pre><code>python scripts/report_usage.py ./outputs/band6_to_7_batch</code></pre>
+
+  <footer>Generated for the local IELTS Short Compiler repository · English output · 1080×1920 · Pillow + FFmpeg + ElevenLabs</footer>
+</main>
+</body>
+</html>

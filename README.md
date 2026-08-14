@@ -25,8 +25,12 @@ with `--speech-speed` between `0.7` and `1.2`.
 
 Requirements: Python 3.9+, FFmpeg, and optionally an OpenAI API key.
 
+Copy `config.example.yaml` to the ignored local `config.yaml`. Edit it to change input/output paths, mode,
+OpenAI model, ElevenLabs voice ID, narration settings, batch size, and image caching. API keys are
+not stored in YAML; the config names the environment variables from which they are read.
+
 ```bash
-python generate.py --input ./data/xhs --language en --mode demo --videos 5
+python generate.py --mode demo --videos 5
 ```
 
 Only notes that clearly concern IELTS writing are rendered. Other notes receive `source.json` and
@@ -35,24 +39,27 @@ Only notes that clearly concern IELTS writing are rendered. Other notes receive 
 ```bash
 export OPENAI_API_KEY="..."
 export ELEVENLABS_API_KEY="..."
-export ELEVENLABS_VOICE_ID="..."
 python generate.py --input ./data/xhs --language en --mode openai --model gpt-5-mini
 ```
+
+To use a different configuration file, run `python generate.py --config ./my-config.yaml`.
+Command-line options remain available as one-run overrides.
 
 Output per note:
 
 ```text
 outputs/video_<sequence>_<note_id>_<timestamp>/
-  source.json
-  extraction.json
-  lesson.json
-  storyboard.json
+  video.json
+  video.optimized.json
+  optimization/
   scenes/*.png
   scenes/*.mp4
-  qa/final.json
   final.mp4
-  manifest.json
 ```
+
+`video.json` is the immutable candidate. The retention optimizer creates auditable generations
+under `optimization/`, selects a grounded winner, and writes `video.optimized.json`; rendering and
+final QA update that optimized record. Retention estimates are explicitly uncalibrated proxies.
 
 Each successful render always receives a new directory. Existing videos are never overwritten,
 and source images are cached under that video's own `assets/source_images/` directory.
