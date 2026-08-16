@@ -49,43 +49,47 @@
     <article class="step"><div><h3>Read and normalize JSONL</h3><p>The compiler accepts a JSONL file or directory. XHS notes are normalized into source text, tags, engagement, comments, images and provenance. The curated Band 6→7 schema is also supported directly.</p></div></article>
     <article class="step"><div><h3>Filter unsuitable records</h3><p>Only IELTS-writing records continue. Speaking, reading and unrelated notes are skipped. Comments remain learner-interest signals and are never treated as factual evidence.</p></div></article>
     <article class="step"><div><h3>Compile the lesson idea</h3><p>The compiler creates one objective, a fresh hook, a Band 6/weak example, improvement steps, and a Band 7/strong example. Demo mode is deterministic; OpenAI mode uses validated structured outputs.</p></div></article>
-    <article class="step"><div><h3>Create the semantic storyboard</h3><p>The standard five-scene sequence is: hook → weak example → explanation chain → before/after comparison → DearKiwi CTA. Quiz scenes are removed.</p></div></article>
+    <article class="step"><div><h3>Create structural storyboard variants</h3><p>Each source idea produces configurable 6–12 scene variants: progressive reveal, micro-scenes, payoff-first reveal, and hook/problem steps. Planning scenes can be as short as 0.8 seconds. Quiz scenes are removed.</p></div></article>
     <article class="step"><div><h3>Write the rankable candidate</h3><p>Before expensive media work begins, the candidate directory receives <code>video.json</code> with <code>status: "candidate"</code>. Its <code>ranking</code> object contains placeholders for your score, rank and algorithm features.</p></div></article>
-    <article class="step"><div><h3>Run retention optimization</h3><p>The optimizer protects immutable teaching facts, extracts temporal features, runs hook, pacing, cognitive, narrative and grounding critics, creates four constrained mutation families, and selects candidates through a two-round Elo tournament. It records uncalibrated retention and hazard proxies, saves the audit trail under <code>optimization/</code>, and emits <code>video.optimized.json</code>.</p></div></article>
+    <article class="step"><div><h3>Rank and filter the whole batch</h3><p>The optimizer protects immutable teaching facts, extracts temporal features, runs specialized critics, explores twelve mutation families, and selects candidates through an Elo tournament. It compares every idea globally and writes only top-N winners to <code>02_optimized</code> as <code>video.json</code>.</p></div></article>
     <article class="step"><div><h3>Generate narration</h3><p>ElevenLabs creates one MP3 per scene. Measured speech duration controls scene length. The hook receives 0.2 seconds of tail time and other scenes receive 0.9 seconds, keeping every non-narrated tail below one second.</p></div></article>
     <article class="step"><div><h3>Render scenes and transitions</h3><p>Pillow draws textbook pages and compact subtitles. Each complete content group slides into its scene once with one subtle whoosh, then remains stationary. FFmpeg encodes and concatenates all scenes.</p></div></article>
     <article class="step"><div><h3>Run deterministic QA</h3><p>QA checks the output file, 1080×1920 resolution, 9:16 aspect ratio, 30–60 second duration, audio stream, expected timing and basic on-screen text limits.</p></div></article>
-    <article class="step"><div><h3>Finalize the optimized record</h3><p><code>video.json</code> remains the baseline. The selected <code>video.optimized.json</code> receives final status, measured storyboard timing, QA, API usage, subtitles and word timestamps.</p></div></article>
+    <article class="step"><div><h3>Finalize rendered winners</h3><p>The renderer consumes only top-N <code>video.json</code> winners. Each rendered record receives final status, measured storyboard timing, QA, API usage, subtitles and word timestamps beside <code>final.mp4</code>.</p></div></article>
   </section>
 
   <h2>Generate from the Band 6→7 dataset</h2>
-  <pre><code>python generate.py \
+  <pre><code>python generate.py run \
   --input ./data/xhs/ielts_band6_to_7_top20_tips.jsonl \
   --mode demo \
-  --videos 5 \
+  --ideas 10 \
+  --top-n 5 \
   --output ./outputs/band6_to_7_batch</code></pre>
 
   <h2>Use OpenAI compilation</h2>
   <pre><code>export OPENAI_API_KEY="your_key"
 
-python generate.py \
+python generate.py run \
   --input ./data/xhs \
   --mode openai \
   --model gpt-5-mini \
-  --videos 5 \
+  --ideas 20 \
+  --top-n 5 \
   --output ./outputs/openai_batch</code></pre>
 
   <div class="callout"><strong>Ranking point:</strong> read the candidate’s <code>video.json</code> and score fields such as source engagement, topic, objective, hook, suitability, angle strength and examples. Write your result into <code>ranking.score</code>, <code>ranking.rank</code> and <code>ranking.features</code>.</div>
 
-  <h2>Candidate directory</h2>
-  <pre><code>video_001_&lt;source_id&gt;_&lt;timestamp&gt;/
-├── video.json              # immutable baseline candidate
-├── video.optimized.json    # tournament winner and final metadata
-├── optimization/           # original, generations, scores and report
-├── final.mp4
-├── assets/source_images/
-├── audio/                  # narration media
-└── scenes/                 # render frames, clips and transition media</code></pre>
+  <h2>Three-stage workspace</h2>
+  <pre><code>workspace/
+├── 01_ideas/video_.../video.json
+├── 02_optimized/
+│   ├── ranking.json
+│   └── rank_001_.../video.json
+└── 03_rendered/video_.../
+    ├── video.json
+    ├── final.mp4
+    ├── audio/
+    └── scenes/</code></pre>
 
   <h2>Important video.json sections</h2>
   <table>
@@ -101,7 +105,7 @@ python generate.py \
   </table>
 
   <h2>Summarize a completed batch</h2>
-  <pre><code>python scripts/report_usage.py ./outputs/band6_to_7_batch</code></pre>
+  <pre><code>python scripts/report_usage.py ./outputs/band6_to_7_batch/03_rendered</code></pre>
 
   <footer>Generated for the local IELTS Short Compiler repository · English output · 1080×1920 · Pillow + FFmpeg + ElevenLabs</footer>
 </main>
