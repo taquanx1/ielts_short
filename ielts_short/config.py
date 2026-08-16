@@ -17,7 +17,7 @@ class ElevenLabsConfig(BaseModel):
     voice_id: str
     model: str = "eleven_flash_v2_5"
     output_format: str = "mp3_44100_128"
-    speech_speed: float = Field(default=1.0, ge=0.7, le=1.2)
+    speech_speed: float = Field(default=1.07, ge=0.7, le=1.2)
     stability: float = Field(default=0.6, ge=0, le=1)
     similarity_boost: float = Field(default=0.75, ge=0, le=1)
     style: float = Field(default=0.1, ge=0, le=1)
@@ -41,9 +41,9 @@ class IdeaGeneratorConfig(BaseModel):
     language: str = "en"
     mode: Literal["auto", "openai", "demo"] = "auto"
     ideas: int = Field(default=10, ge=1)
-    variants_per_idea: int = Field(default=4, ge=1, le=5)
+    variants_per_idea: int = Field(default=3, ge=1, le=5)
     strategies: List[str] = Field(default_factory=lambda: [
-        "progressive_reveal", "micro_scenes", "payoff_first_reveal", "hook_problem_steps",
+        "single_fix_deep", "two_fix_rapid", "payoff_first_reveal",
     ])
     limit: Optional[int] = Field(default=None, ge=1)
     input_offset: int = Field(default=0, ge=0)
@@ -55,6 +55,11 @@ class RendererConfig(BaseModel):
     input: Path = Path("./outputs/02_optimized")
     output: Path = Path("./outputs/03_rendered")
     language: str = "en"
+    engine: Literal["web"] = "web"
+    max_duration_seconds: float = Field(default=30.0, ge=10, le=30)
+    target_duration_seconds: float = Field(default=26.0, ge=10, le=30)
+    hook_variants: int = Field(default=3, ge=1, le=3)
+    fps: int = Field(default=30, ge=24, le=60)
 
 
 class AppConfig(BaseModel):

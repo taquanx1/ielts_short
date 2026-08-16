@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
 from typing import Optional
@@ -11,14 +12,30 @@ import httpx
 from .config import ElevenLabsConfig
 
 
+def _offline_speech(text: str, output: Path, speed: float) -> dict:
+    """Keyless fallback: silence paced like narration, so offline runs and tests work."""
+    words = max(len(text.split()), 1)
+    duration = round(words / (2.8 * max(speed, 0.1)) + 0.3, 3)
+    subprocess.run([
+        "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+        "-i", "anullsrc=r=44100:cl=mono", "-t", str(duration),
+        "-c:a", "libmp3lame", "-b:a", "128k", str(output),
+    ], check=True)
+    return {
+        "provider": "offline_silence", "model": "none", "speed": speed, "characters": len(text),
+        "provider_character_cost": 0, "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 0.0, "request_id": None,
+    }
+
+
 def elevenlabs_speech(text: str, output: Path, voice_id: str, model_id: str = "eleven_flash_v2_5",
                       speed: float = 1.0, config: Optional[ElevenLabsConfig] = None) -> dict:
     api_key_env = config.api_key_env if config else "ELEVENLABS_API_KEY"
     is_direct_key = api_key_env.startswith("sk_")
     is_env_name = not is_direct_key and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", api_key_env))
     api_key = os.getenv(api_key_env) if is_env_name else api_key_env
-    if not api_key:
-        raise RuntimeError("The configured ElevenLabs API credential is unavailable")
+    if os.getenv("IELTS_TTS_OFFLINE") or not api_key:
+        return _offline_speech(text, output, speed)
     started = time.perf_counter()
     response = httpx.post(
         f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",

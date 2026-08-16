@@ -1,31 +1,58 @@
-input: ./data/xhs
-output: ./outputs
-language: en
-mode: auto
-videos: null
-limit: null
-lesson_offset: 0
-input_offset: 0
-cache_images: true
+# Root used by the end-to-end `run` command.
+workspace: ./outputs
 
+# Stage 1: source records -> multiple candidate video.json files.
+idea_generator:
+  input: ./data/xhs
+  output: ./outputs/01_ideas
+  language: en
+  mode: auto
+  ideas: 10
+  variants_per_idea: 3
+  strategies:
+    - single_fix_deep
+    - two_fix_rapid
+    - payoff_first_reveal
+  limit: null
+  input_offset: 0
+  lesson_offset: 0
+  cache_images: true
+
+# Stage 2: optimize every candidate, rank globally, retain only top-N.
+retention_optimizer:
+  enabled: true
+  input: ./outputs/01_ideas
+  output: ./outputs/02_optimized
+  top_n: 3
+  rounds: 2
+  population_size: 12
+
+# Stage 3: top-N video.json files -> narration, render, QA, final.mp4.
+renderer:
+  input: ./outputs/02_optimized
+  output: ./outputs/03_rendered
+  language: en
+  engine: web                    # HTML/Playwright frame-capture renderer
+  max_duration_seconds: 30.0     # hard cap enforced by QA
+  target_duration_seconds: 26.0  # optimizer target
+  hook_variants: 3               # A/B hook archetypes rendered per lesson
+  fps: 30
+
+# Provider settings used by Stage 1 in OpenAI mode.
 openai:
   model: gpt-5-mini
   api_key_env: OPENAI_API_KEY
 
+# Provider settings used by Stage 3.
 elevenlabs:
   api_key_env: ELEVENLABS_API_KEY
   voice_id: ZF6FPAbjXT4488VcRRnw
   model: eleven_flash_v2_5
   output_format: mp3_44100_128
-  speech_speed: 1.0
+  speech_speed: 1.07
   stability: 0.6
   similarity_boost: 0.75
   style: 0.1
   use_speaker_boost: true
   flash_cost_per_1000_characters_usd: 0.05
   standard_cost_per_1000_characters_usd: 0.10
-
-retention_optimizer:
-  enabled: true
-  rounds: 2
-  population_size: 12
