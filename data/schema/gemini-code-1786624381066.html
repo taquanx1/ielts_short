@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IELTS Writing Task Feedback</title>
+    <style>
+        :root {
+            --primary-bg: #f9fafb;
+            --white: #ffffff;
+            --text-main: #333333;
+            --text-muted: #6b7280;
+            --text-light: #9ca3af;
+            --green: #22c55e;
+            --green-dark: #16a34a;
+            --green-light: #dcfce7;
+            --purple: #6366f1;
+            --yellow: #f59e0b;
+            --blue: #0ea5e9;
+            --red: #ef4444;
+            --orange-bg: #fffbeb;
+            --orange-border: #fef3c7;
+            --orange-text: #92400e;
+            --border-color: #e5e7eb;
+            
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            background-color: #e5e5e5;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            background-color: var(--white);
+            width: 100%;
+            max-width: 1200px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            overflow: hidden;
+        }
+
+        /* Top Bar */
+        .top-bar {
+            background-color: #f3f4f6;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .window-controls {
+            display: flex;
+            gap: 8px;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background-color: #d1d5db;
+        }
+
+        .real-output-badge {
+            background-color: var(--green-light);
+            color: var(--green-dark);
+            font-size: 11px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 12px;
+            letter-spacing: 0.5px;
+        }
+
+        /* Header Section */
+        .header {
+            padding: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 40px;
+        }
+
+        .header-left .subtitle {
+            color: var(--text-muted);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            margin-bottom: 12px;
+        }
+
+        .header-left h1 {
+            font-size: 18px;
+            line-height: 1.5;
+            color: var(--text-main);
+            margin: 0;
+        }
+
+        .header-right {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-width: 120px;
+        }
+
+        .score-circle-container {
+            position: relative;
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: conic-gradient(var(--green) 0% 92%, #e5e7eb 92% 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 8px;
+        }
+
+        .score-circle-inner {
+            width: 66px;
+            height: 66px;
+            background-color: var(--white);
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .score-circle-inner .score-num {
+            font-size: 24px;
+            font-weight: 800;
+            color: var(--text-main);
+            line-height: 1;
+        }
+
+        .score-circle-inner .score-label {
+            font-size: 10px;
+            color: var(--text-muted);
+            margin-top: 2px;
+            font-weight: 600;
+        }
+
+        .score-improve {
+            color: var(--green-dark);
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 2px;
+        }
+
+        .score-level {
+            color: var(--text-muted);
+            font-size: 12px;
+        }
+
+        /* Criteria Grid */
+        .criteria-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            padding: 0 24px 24px;
+        }
+
+        .criteria-col h3 {
+            font-size: 12px;
+            margin: 0 0 6px 0;
+            display: flex;
+            justify-content: space-between;
+            color: var(--text-main);
+        }
+
+        .criteria-col h3 span {
+            color: var(--green-dark);
+            font-weight: 700;
+        }
+
+        .progress-bar {
+            height: 4px;
+            background-color: #e5e7eb;
+            border-radius: 2px;
+            margin-bottom: 8px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background-color: var(--green);
+            border-radius: 2px;
+        }
+
+        .criteria-col p {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin: 0;
+            line-height: 1.4;
+        }
+
+        /* Info Bar */
+        .info-bar {
+            background-color: var(--orange-bg);
+            border-top: 1px solid var(--orange-border);
+            border-bottom: 1px solid var(--orange-border);
+            padding: 12px 24px;
+            display: flex;
+            gap: 24px;
+            font-size: 13px;
+            color: var(--orange-text);
+            font-weight: 500;
+        }
+        
+        .info-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Tabs & Filters */
+        .toolbar {
+            padding: 16px 24px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .tabs {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .tab {
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid transparent;
+        }
+
+        .tab.active {
+            background-color: var(--text-main);
+            color: var(--white);
+        }
+
+        .tab.inactive {
+            background-color: var(--white);
+            color: var(--text-muted);
+            border-color: var(--border-color);
+        }
+        
+        .tab span {
+            opacity: 0.8;
+            margin-left: 4px;
+            font-weight: normal;
+        }
+
+        .filters {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 12px;
+        }
+        
+        .filter-label {
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            margin-right: 4px;
+        }
+
+        .filter-pill {
+            padding: 4px 12px;
+            border-radius: 16px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--text-main);
+            font-weight: 500;
+            background: var(--white);
+        }
+
+        .filter-pill.active {
+            background: var(--text-main);
+            color: var(--white);
+            border-color: var(--text-main);
+        }
+
+        .filter-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        /* Main Content Split */
+        .main-content {
+            display: flex;
+            height: calc(100vh - 300px);
+            min-height: 500px;
+        }
+
+        /* Essay Column */
+        .essay-col {
+            flex: 1.2;
+            padding: 24px;
+            border-right: 1px solid var(--border-color);
+            overflow-y: auto;
+        }
+
+        .essay-section {
+            margin-bottom: 24px;
+        }
+
+        .essay-section h4 {
+            font-size: 11px;
+            color: var(--text-light);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin: 0 0 12px 0;
+        }
+
+        .essay-text {
+            font-size: 15px;
+            line-height: 1.8;
+            color: var(--text-main);
+            margin: 0;
+        }
+
+        /* Highlight Styles */
+        .hl {
+            position: relative;
+            border-bottom: 2px solid;
+            padding-bottom: 1px;
+        }
+        
+        .hl-grammar { border-bottom-color: var(--purple); }
+        .hl-vocab { border-bottom-color: var(--yellow); }
+        .hl-cohesion { border-bottom-color: var(--blue); }
+        .hl-task { border-bottom-color: var(--green); }
+        
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            color: var(--white);
+            font-size: 11px;
+            font-weight: 700;
+            vertical-align: super;
+            margin: 0 2px 0 4px;
+        }
+        
+        .bg-grammar { background-color: var(--purple); }
+        .bg-vocab { background-color: var(--yellow); }
+        .bg-cohesion { background-color: var(--blue); }
+        .bg-task { background-color: var(--green); }
+
+        /* Notes Column */
+        .notes-col {
+            flex: 0.8;
+            background-color: #fafafa;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .notes-header {
+            padding: 16px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .notes-header h2 {
+            font-size: 15px;
+            margin: 0;
+            color: var(--text-main);
+        }
+
+        .notes-header span {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .notes-list {
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .note-card {
+            background: var(--white);
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            border: 1px solid var(--border-color);
+            border-left: 4px solid;
+            padding: 16px;
+        }
+
+        .note-card.grammar { border-left-color: var(--purple); }
+
+        .note-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .note-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .note-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .note-category {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+        
+        .cat-grammar { color: var(--purple); }
+
+        .note-correction {
+            font-size: 14px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .correction-wrong {
+            color: var(--red);
+            text-decoration: line-through;
+        }
+
+        .correction-arrow {
+            color: var(--text-light);
+        }
+
+        .correction-right {
+            color: var(--green-dark);
+            font-weight: 600;
+        }
+
+        .note-desc {
+            font-size: 13px;
+            color: var(--text-muted);
+            line-height: 1.5;
+            margin-bottom: 16px;
+        }
+
+        .note-accepted {
+            background-color: #f8fafc;
+            border-radius: 6px;
+            padding: 12px;
+        }
+
+        .note-accepted h5 {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin: 0 0 6px 0;
+            letter-spacing: 0.5px;
+        }
+
+        .note-accepted p {
+            font-size: 13px;
+            color: var(--text-main);
+            margin: 0;
+            line-height: 1.4;
+        }
+
+        /* Utility specific widths for progress bars */
+        .w-50 { width: 50%; }
+        .w-55 { width: 55%; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Top Bar -->
+    <div class="top-bar">
+        <div class="window-controls">
+            <div class="dot"></div>
+            <div class="dot"></div>
+            <div class="dot"></div>
+        </div>
+        <div class="real-output-badge">REAL OUTPUT</div>
+    </div>
+
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <div class="subtitle">IELTS ACADEMIC — WRITING TASK 2</div>
+            <h1><strong>Some people believe that dangerous sports such as boxing and rock climbing should be banned. Others think individuals should be free to take those risks. Discuss both views and give your own opinion.</strong></h1>
+        </div>
+        <div class="header-right">
+            <div class="score-circle-container">
+                <div class="score-circle-inner">
+                    <span class="score-num">5.5</span>
+                    <span class="score-label">BAND</span>
+                </div>
+            </div>
+            <div class="score-improve">↑ 6.5 once fixed</div>
+            <div class="score-level">Modest User</div>
+        </div>
+    </div>
+
+    <!-- Criteria Grid -->
+    <div class="criteria-grid">
+        <div class="criteria-col">
+            <h3>Task Response <span>5.0</span></h3>
+            <div class="progress-bar"><div class="progress-fill w-50"></div></div>
+            <p>Both views are mentioned but neither is developed with a concrete example, and the answer is well under the 250-word minimum.</p>
+        </div>
+        <div class="criteria-col">
+            <h3>Coherence & Cohesion <span>5.5</span></h3>
+            <div class="progress-bar"><div class="progress-fill w-55"></div></div>
+            <p>Paragraphing is logical, but linking is limited to 'Firstly / And also' and the conclusion raises a brand-new idea.</p>
+        </div>
+        <div class="criteria-col">
+            <h3>Lexical Resource <span>5.5</span></h3>
+            <div class="progress-bar"><div class="progress-fill w-55"></div></div>
+            <p>Topic words repeat ('people', 'money', 'dangerous') and collocations break down under pressure ('spend many money').</p>
+        </div>
+        <div class="criteria-col">
+            <h3>Grammatical Range & Accuracy <span>5.0</span></h3>
+            <div class="progress-bar"><div class="progress-fill w-50"></div></div>
+            <p>Errors in agreement, articles and passive voice appear in almost every sentence and sometimes block meaning.</p>
+        </div>
+    </div>
+
+    <!-- Info Bar -->
+    <div class="info-bar">
+        <div class="info-item">
+            ⚠️ <strong>164 words</strong> — 86 under the 250-word minimum, an automatic Task Response penalty
+        </div>
+        <div class="info-item">
+            ⏱ <strong>38:12</strong> of 40:00 used
+        </div>
+        <div class="info-item">
+            ✏️ <strong>20 line-level corrections</strong> + 4 paragraph notes
+        </div>
+    </div>
+
+    <!-- Tabs & Filters -->
+    <div class="toolbar">
+        <div class="tabs">
+            <div class="tab active">Corrections <span>20</span></div>
+            <div class="tab inactive">Paragraph notes <span>4</span></div>
+        </div>
+        <div class="filters">
+            <span class="filter-label">FILTER</span>
+            <div class="filter-pill active">All 20</div>
+            <div class="filter-pill"><div class="filter-dot bg-grammar"></div> Grammar 11</div>
+            <div class="filter-pill"><div class="filter-dot bg-vocab"></div> Vocabulary 5</div>
+            <div class="filter-pill"><div class="filter-dot bg-cohesion"></div> Cohesion 2</div>
+            <div class="filter-pill"><div class="filter-dot bg-task"></div> Task Response 1</div>
+            <div class="filter-pill"><div class="filter-dot bg-grammar"></div> Spelling 1</div>
+        </div>
+    </div>
+
+    <!-- Main Content Split -->
+    <div class="main-content">
+        <!-- Left: Essay -->
+        <div class="essay-col">
+            <div class="essay-section">
+                <h4>INTRODUCTION</h4>
+                <p class="essay-text">
+                    Nowadays, <span class="hl hl-grammar">many peoples think</span><span class="badge bg-grammar">1</span> that the government <span class="hl hl-grammar">should be banned</span><span class="badge bg-grammar">2</span> dangerous sports such as boxing and rock climbing. However, <span class="hl hl-vocab">other peoples</span><span class="badge bg-vocab">3</span> believe that everyone <span class="hl hl-grammar">has right</span><span class="badge bg-grammar">4</span> to choose their own hobby. <span class="hl hl-vocab">In my opinion, I think</span><span class="badge bg-vocab">5</span> <span class="hl hl-grammar">both of views have some reason</span><span class="badge bg-grammar">6</span>, but I agree with the second one more.
+                </p>
+            </div>
+
+            <div class="essay-section">
+                <h4>BODY 1 — THE CASE FOR BANNING</h4>
+                <p class="essay-text">
+                    Firstly, <span class="hl hl-grammar">dangerous sports is</span><span class="badge bg-grammar">7</span> very risky for <span class="hl hl-grammar">people health</span><span class="badge bg-grammar">8</span>. <span class="hl hl-grammar">Every years</span><span class="badge bg-grammar">9</span>, a <span class="hl hl-vocab">lot of person die</span><span class="badge bg-vocab">10</span> because they do bungee jumping or car racing. <span class="hl hl-cohesion">And also</span><span class="badge bg-cohesion">11</span> the government must <span class="hl hl-vocab">spend many money for rescue them</span><span class="badge bg-vocab">12</span>, <span class="hl hl-grammar">this money can be use for hospital and school</span><span class="badge bg-grammar">13</span>. For example, <span class="hl hl-task">in my country the rescue team cost is very expensive</span><span class="badge bg-task">14</span>.
+                </p>
+            </div>
+
+            <div class="essay-section">
+                <h4>BODY 2 — THE CASE FOR FREEDOM</h4>
+                <p class="essay-text">
+                    On the other hand, I believe that freedom is more important. If <span class="hl hl-grammar">people knows</span><span class="badge bg-grammar">15</span> the risk and they still want to do it, nobody can stop them. <span class="hl hl-grammar">Goverment</span><span class="badge bg-grammar">16</span> should give more safety training and rule <span class="badge bg-vocab">17</span> instead of ban <span class="badge bg-grammar">18</span> everything.
+                </p>
+            </div>
+        </div>
+
+        <!-- Right: Notes -->
+        <div class="notes-col">
+            <div class="notes-header">
+                <h2><strong>Examiner notes</strong></h2>
+                <span>click any underline →</span>
+            </div>
+            
+            <div class="notes-list">
+                <!-- Note Card 1 -->
+                <div class="note-card grammar">
+                    <div class="note-header">
+                        <div class="note-title-wrap">
+                            <span class="badge bg-grammar">1</span>
+                            <span class="note-title">Irregular plural</span>
+                        </div>
+                        <span class="note-category cat-grammar">GRAMMAR</span>
+                    </div>
+                    <div class="note-correction">
+                        <span class="correction-wrong">many peoples think</span>
+                        <span class="correction-arrow">→</span>
+                        <span class="correction-right">many people think</span>
+                    </div>
+                    <p class="note-desc">
+                        'People' is already the plural of 'person'. 'Peoples' only means separate ethnic groups or nations, which is not your meaning here.
+                    </p>
+                    <div class="note-accepted">
+                        <h5>ALSO ACCEPTED</h5>
+                        <p>a large proportion of the public believes, many members of the public think</p>
+                    </div>
+                </div>
+
+                <!-- Note Card 2 -->
+                <div class="note-card grammar">
+                    <div class="note-header">
+                        <div class="note-title-wrap">
+                            <span class="badge bg-grammar">2</span>
+                            <span class="note-title">Passive voice misuse</span>
+                        </div>
+                        <span class="note-category cat-grammar">GRAMMAR</span>
+                    </div>
+                    <div class="note-correction">
+                        <span class="correction-wrong">should be banned</span>
+                        <span class="correction-arrow">→</span>
+                        <span class="correction-right">should ban</span>
+                    </div>
+                    <p class="note-desc">
+                        The government is the one doing the banning, so the verb must be active. As written, the sentence says the government itself is being banned.
+                    </p>
+                    <div class="note-accepted">
+                        <h5>ALSO ACCEPTED</h5>
+                        <p>dangerous sports should be banned (passive, agent dropped)</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>
