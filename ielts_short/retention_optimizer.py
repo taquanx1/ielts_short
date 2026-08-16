@@ -14,7 +14,6 @@ IMMUTABLE_PATHS = [
     "$.source.curated_content.band6_problem",
     "$.source.curated_content.band7_target",
     "$.source.curated_content.sources",
-    "$.source.curated_content.micro_method",
     "$.lesson.learning_objective",
     "$.lesson.weak_example",
     "$.lesson.strong_example",
@@ -22,12 +21,25 @@ IMMUTABLE_PATHS = [
 ]
 
 ROLES = {
-    "title_card": "hook",
-    "sentence_highlight": "problem",
-    "reasoning_chain": "solution",
-    "before_after": "payoff",
-    "cta": "cta",
+    "hook_payoff": "hook",
+    "essay_annotate": "problem",
+    "fix_reveal": "solution",
+    "summary_payoff": "payoff",
+    "cta_loop": "cta",
 }
+
+# Animated state changes each scene type produces; drives the motion critic.
+def _reveal_events(scene: dict) -> int:
+    scene_type = scene.get("type")
+    if scene_type == "hook_payoff":
+        return 3  # strikethrough sweep, correction type-on, band chip pop
+    if scene_type == "essay_annotate":
+        return len(scene.get("annotations") or []) + 2  # underline sweeps + cursor click + open-loop banner
+    if scene_type == "fix_reveal":
+        return 4 + (1 if scene.get("also_accepted") else 0)
+    if scene_type == "summary_payoff":
+        return 2  # band count-up + checkmarks
+    return 2
 
 
 def _words(value: str) -> int:
@@ -53,9 +65,10 @@ def extract_features(record: dict, use_storyboard_durations: bool = False) -> di
     for scene_index, scene in enumerate(record["storyboard"]["scenes"]):
         nominal_duration = float(scene["duration"])
         narration_words = _words(scene.get("narration", ""))
-        duration = nominal_duration if use_storyboard_durations else max(2.0, narration_words / 2.35 + (0.2 if scene_index == 0 else 0.9))
+        duration = nominal_duration if use_storyboard_durations else max(2.0, narration_words / 2.5 + (0.0 if scene_index == 0 else 0.35))
         screen = _onscreen_text(scene)
-        role = "hook_problem" if scene_index == 0 and scene["type"] == "sentence_highlight" else ROLES.get(scene["type"], "content")
+        role = ROLES.get(scene["type"], "content")
+        reveals = _reveal_events(scene)
         item = {
             "id": scene["id"], "start": round(cursor, 3), "end": round(cursor + duration, 3),
             "duration": duration, "role": role, "type": scene["type"],
@@ -63,6 +76,8 @@ def extract_features(record: dict, use_storyboard_durations: bool = False) -> di
             "spoken_words": narration_words,
             "words_per_second": round(narration_words / max(duration, .1), 3),
             "onscreen_words": _words(screen),
+            "reveal_events": reveals,
+            "static_interval_proxy": round(duration / (reveals + 1), 3),
             "is_question": "?" in (scene.get("narration", "") + screen),
             "contains_number": bool(re.search(r"\d", scene.get("narration", "") + screen)),
             "contains_band_score": bool(re.search(r"band\s*\d", scene.get("narration", "") + screen, re.I)),
@@ -73,8 +88,6 @@ def extract_features(record: dict, use_storyboard_durations: bool = False) -> di
         scenes.append(item)
         cursor += duration
     by_role = {scene["role"]: scene for scene in scenes}
-    if "hook_problem" in by_role:
-        by_role["hook"] = by_role["problem"] = by_role["hook_problem"]
     return {
         "video_id": record["source"]["source_id"],
         "duration": round(cursor, 3),
@@ -83,35 +96,50 @@ def extract_features(record: dict, use_storyboard_durations: bool = False) -> di
             "hook_duration": by_role.get("hook", {}).get("duration"),
             "time_to_problem": by_role.get("problem", {}).get("start"),
             "time_to_solution": by_role.get("solution", {}).get("start"),
-            "time_to_payoff": by_role.get("payoff", {}).get("start"),
+            # The hook shows the correction itself, so payoff time is the hook start.
+            "time_to_payoff": by_role.get("hook", {}).get("start", by_role.get("payoff", {}).get("start")),
             "max_scene_duration": max((s["duration"] for s in scenes), default=0),
             "mean_scene_duration": round(cursor / max(len(scenes), 1), 3),
             "cta_ratio": round(by_role.get("cta", {}).get("duration", 0) / max(cursor, .1), 3),
-            "visual_state_changes": len(scenes),
+            "visual_state_changes": sum(scene["reveal_events"] for scene in scenes),
         },
     }
 
 
 def run_critics(features: dict) -> dict:
     scenes, global_features = features["scenes"], features["global"]
-    hook = next((s for s in scenes if s["role"] in {"hook", "hook_problem"}), {})
-    long_scenes = [s["id"] for s in scenes if s["duration"] > 6]
-    dense_scenes = [s["id"] for s in scenes if s["onscreen_words"] > 28]
+    hook = next((s for s in scenes if s["role"] == "hook"), {})
+    long_scenes = [s["id"] for s in scenes if s["duration"] > 5]
+    dense_scenes = [s["id"] for s in scenes if s["onscreen_words"] > 22]
+    static_scenes = [s["id"] for s in scenes if s["static_interval_proxy"] > 2.5]
+    duration = features["duration"]
+    overrun = max(0.0, duration - 28.0)
+    in_sweet_spot = 20.0 <= duration <= 26.0
     return {
         "hook": {
-            "score": max(0, 100 - max(0, hook.get("spoken_words", 0) - 12) * 5),
-            "problems": (["Hook exceeds twelve spoken words."] if hook.get("spoken_words", 0) > 12 else []),
-            "hypotheses": ["Show a concrete learner mistake during the opening seconds."],
+            "score": max(0, 100 - max(0, hook.get("spoken_words", 0) - 12) * 5
+                         - max(0.0, hook.get("duration", 0) - 3.0) * 15),
+            "problems": ((["Hook exceeds twelve spoken words."] if hook.get("spoken_words", 0) > 12 else [])
+                         + (["Hook scene runs past three seconds."] if hook.get("duration", 0) > 3.0 else [])),
+            "hypotheses": ["Show the correction itself inside the opening two seconds."],
         },
         "pacing": {
-            "score": max(0, 100 - 8 * len(long_scenes) - (20 if global_features["cta_ratio"] > .12 else 0) - max(0, len(scenes) - 7) * 7),
-            "problems": ([f"Long nominal scenes: {', '.join(long_scenes)}"] if long_scenes else []),
-            "hypotheses": ["Remove redundant narration while retaining grounded examples."],
+            "score": max(0, min(100, 100 - 8 * len(long_scenes) - round(overrun * 4)
+                                - (20 if global_features["cta_ratio"] > .15 else 0)
+                                - max(0, len(scenes) - 7) * 7 + (5 if in_sweet_spot else 0))),
+            "problems": (([f"Long nominal scenes: {', '.join(long_scenes)}"] if long_scenes else [])
+                         + ([f"Total runtime exceeds 28 seconds by {overrun:.1f}s."] if overrun else [])),
+            "hypotheses": ["Compress narration; completion rate beats coverage."],
         },
         "cognitive": {
             "score": max(0, 100 - 10 * len(dense_scenes) - 8 * sum(1 for scene in scenes if scene["redundancy_proxy"] > .85)),
             "problems": ([f"Dense on-screen scenes: {', '.join(dense_scenes)}"] if dense_scenes else []),
             "hypotheses": ["Prefer concise on-screen wording and progressive structure."],
+        },
+        "motion": {
+            "score": max(0, 100 - 18 * len(static_scenes)),
+            "problems": ([f"Scenes with predicted static stretches over 2.5s: {', '.join(static_scenes)}"] if static_scenes else []),
+            "hypotheses": ["Add a reveal, count-up, or cursor move to reset the boredom clock."],
         },
         "narrative": {
             "score": max(0, 100 - max(0, (global_features["time_to_payoff"] or 0) / max(features["duration"], .1) - .35) * 100),
@@ -122,8 +150,11 @@ def run_critics(features: dict) -> dict:
     }
 
 
+CRITIC_NAMES = ("hook", "pacing", "cognitive", "motion", "narrative")
+
+
 def predict_retention(features: dict, critics: dict) -> dict:
-    quality = sum(critics[name]["score"] for name in ("hook", "pacing", "cognitive", "narrative")) / 400
+    quality = sum(critics[name]["score"] for name in CRITIC_NAMES) / (100 * len(CRITIC_NAMES))
     duration = features["duration"]
     points = []
     for second in (1, 3, 6, 10, 15, 20, 30, 40, 60):
@@ -134,10 +165,12 @@ def predict_retention(features: dict, critics: dict) -> dict:
     hazards = []
     for scene in features["scenes"]:
         reasons = []
-        if scene["duration"] > 6:
-            reasons.append("scene exceeds six seconds")
-        if scene["onscreen_words"] > 28:
+        if scene["duration"] > 5:
+            reasons.append("scene exceeds five seconds")
+        if scene["onscreen_words"] > 22:
             reasons.append("high reading load")
+        if scene["static_interval_proxy"] > 2.5:
+            reasons.append("predicted static stretch over 2.5 seconds")
         if scene["redundancy_proxy"] > .8:
             reasons.append("narration and screen text may be repetitive")
         hazards.append({
@@ -154,7 +187,6 @@ def _immutable_snapshot(record: dict) -> dict:
     return {
         "band6_problem": curated.get("band6_problem"), "band7_target": curated.get("band7_target"),
         "sources": curated.get("sources"), "learning_objective": lesson.get("learning_objective"),
-        "micro_method": curated.get("micro_method"),
         "weak_example": lesson.get("weak_example"), "strong_example": lesson.get("strong_example"),
         "grounded_claims": lesson.get("grounded_claims"),
     }
@@ -167,10 +199,12 @@ def grounding_guardian(original: dict, candidate: dict) -> Tuple[bool, List[str]
     narration = " ".join(s.get("narration", "") for s in candidate["storyboard"]["scenes"])
     if re.search(r"guarantee(?:d)?\s+(?:a\s+)?band|always\s+get\s+band", narration, re.I):
         problems.append("Candidate introduced an unsupported score guarantee.")
-    methods = original.get("source", {}).get("curated_content", {}).get("micro_method") or []
     storyboard_text = str(candidate.get("storyboard", {})).lower()
-    if methods and any(str(method).lower() not in storyboard_text for method in methods):
-        problems.append("Candidate removed an essential method step.")
+    lesson = original.get("lesson", {})
+    for field in ("weak_example", "strong_example"):
+        example = str(lesson.get(field) or "").lower()
+        if example and example[:80] not in storyboard_text:
+            problems.append(f"Candidate no longer shows the lesson {field}.")
     try:
         Storyboard.model_validate(candidate["storyboard"])
     except (ValidationError, KeyError) as exc:
@@ -181,12 +215,6 @@ def grounding_guardian(original: dict, candidate: dict) -> Tuple[bool, List[str]
 def _trim_filler(text: str) -> str:
     text = re.sub(r"^(Now |Here is |Follow these steps:\s*|Use these steps:\s*)", "", text, flags=re.I)
     return re.sub(r"\s+", " ", text).strip()
-
-
-def _split_words(text: str) -> Tuple[str, str]:
-    words = text.split()
-    middle = max(1, len(words) // 2)
-    return " ".join(words[:middle]).rstrip(" ,;:") + ".", " ".join(words[middle:]).strip()
 
 
 def _unique_scene_id(scenes: List[dict], base: str) -> str:
@@ -202,110 +230,42 @@ def mutate(parent: dict, operator: str) -> dict:
     scenes = child["storyboard"]["scenes"]
     if operator == "CONSERVATIVE":
         for scene in scenes:
-            if scene["type"] in {"sentence_highlight", "reasoning_chain", "before_after"}:
+            if scene["type"] in {"essay_annotate", "fix_reveal", "summary_payoff"}:
                 scene["narration"] = _trim_filler(scene["narration"])
-    elif operator == "HOOK_FIRST":
-        hook = next((s for s in scenes if s["type"] == "title_card"), None)
-        problem = next((s for s in scenes if s["type"] == "sentence_highlight"), None)
-        if hook and problem:
-            weak = child["lesson"]["weak_example"].split(".")[0]
-            hook_text = f"Can you spot this writing mistake? {weak}"
-            hook["title"] = "Can you spot this writing mistake?"
-            hook["narration"] = hook_text
-            problem["narration"] = _trim_filler(problem["narration"])
+    elif operator == "HOOK_ARCHETYPE_SWAP":
+        hook = next((s for s in scenes if s["type"] == "hook_payoff"), None)
+        variants = child.get("lesson", {}).get("hook_variants") or []
+        if hook and variants:
+            current = hook.get("archetype", "direct_value")
+            order = [v for v in variants if v.get("archetype") != current] or variants
+            chosen = order[0]
+            hook["archetype"] = chosen["archetype"]
+            hook["narration"] = chosen["narration"]
+            hook["onscreen_hook"] = chosen.get("onscreen_hook", hook.get("onscreen_hook", ""))
     elif operator == "COMPRESSION":
+        # Scenes that read an example aloud verbatim are never truncated.
         for scene in scenes:
             narration = _trim_filler(scene["narration"])
             words = narration.split()
-            if len(words) > 34 and scene["type"] not in {"before_after", "cta"}:
-                narration = " ".join(words[:34]).rstrip(" ,;:") + "."
+            if len(words) > 20 and scene["type"] in {"hook_payoff", "fix_reveal"}:
+                narration = " ".join(words[:20]).rstrip(" ,;:") + "."
             scene["narration"] = narration
-    elif operator == "PAYOFF_EARLY":
-        payoff_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "before_after"), None)
-        solution_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), None)
-        if payoff_index is not None and solution_index is not None and payoff_index > solution_index:
-            payoff = scenes.pop(payoff_index)
-            scenes.insert(solution_index, payoff)
-    elif operator == "SPLIT_LONG_SCENE":
-        target_index = max(range(len(scenes)), key=lambda i: _words(scenes[i].get("narration", "")))
-        target = scenes[target_index]
-        if target["type"] not in {"title_card", "cta"} and len(scenes) < 8:
-            first_text, second_text = _split_words(target["narration"])
-            first, second = copy.deepcopy(target), copy.deepcopy(target)
-            first["narration"], second["narration"] = first_text, second_text
-            first["duration"] = max(2, target["duration"] / 2)
-            second["duration"] = max(2, target["duration"] - first["duration"])
-            second["id"] = _unique_scene_id(scenes, target["id"] + "_continuation")
-            scenes[target_index:target_index + 1] = [first, second]
-    elif operator == "PROGRESSIVE_REVEAL":
-        index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain" and len(scene.get("nodes", [])) > 2), None)
+    elif operator == "ANNOTATION_SPLIT":
+        index = next((i for i, scene in enumerate(scenes) if scene["type"] == "fix_reveal"), None)
         if index is not None and len(scenes) < 8:
             target = scenes[index]
-            first, second = copy.deepcopy(target), copy.deepcopy(target)
-            first["nodes"] = target["nodes"][:2]
-            second["nodes"] = target["nodes"]
-            first["narration"], second["narration"] = _split_words(target["narration"])
-            first["duration"] = max(2, target["duration"] / 2)
-            second["duration"] = max(2, target["duration"] - first["duration"])
-            second["id"] = _unique_scene_id(scenes, target["id"] + "_reveal")
-            scenes[index:index + 1] = [first, second]
-    elif operator == "HOOK_MERGE_WITH_PROBLEM":
-        hook_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "title_card"), None)
-        problem_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "sentence_highlight"), None)
-        if hook_index is not None and problem_index is not None:
-            hook, problem = scenes[hook_index], scenes[problem_index]
-            merged = copy.deepcopy(problem)
-            merged["id"] = hook["id"]
-            merged["narration"] = hook["narration"] + " " + _trim_filler(problem["narration"])
-            merged["duration"] = min(15, hook["duration"] + problem["duration"])
-            for index in sorted((hook_index, problem_index), reverse=True): scenes.pop(index)
-            scenes.insert(0, merged)
-    elif operator == "PAYOFF_PREVIEW":
-        hook = next((scene for scene in scenes if scene["type"] == "title_card"), None)
-        if hook:
-            preview = child["lesson"]["strong_example"].split(",")[0][:75]
-            hook["subtitle"] = f"Preview: {preview}"
-            hook["narration"] = hook["narration"].rstrip(".") + ". Watch the correction appear."
+            fix, why = copy.deepcopy(target), copy.deepcopy(target)
+            fix["narration"] = "Strike the weak wording. Here is the Band 7 version."
+            fix["also_accepted"] = None
+            fix["duration"] = max(2, target["duration"] / 2)
+            why["id"] = _unique_scene_id(scenes, target["id"] + "_why")
+            why["narration"] = target["explanation"]
+            why["duration"] = max(2, target["duration"] - fix["duration"])
+            scenes[index:index + 1] = [fix, why]
     elif operator == "CTA_COMPRESS":
-        cta = next(scene for scene in scenes if scene["type"] == "cta")
+        cta = next(scene for scene in scenes if scene["type"] == "cta_loop")
         cta["narration"] = "Follow for IELTS tips. Practice free at DearKiwi.com."
         cta["duration"] = max(2, min(cta["duration"], 3))
-        # Preserve the 30-second semantic contract without adding silent render time.
-        solution = next((scene for scene in scenes if scene["type"] == "reasoning_chain"), scenes[0])
-        solution["duration"] += 4
-    elif operator == "NARRATION_SCREEN_DEDUPLICATION":
-        problem = next((scene for scene in scenes if scene["type"] == "sentence_highlight"), None)
-        payoff = next((scene for scene in scenes if scene["type"] == "before_after"), None)
-        curated = child.get("source", {}).get("curated_content", {})
-        if problem:
-            problem["narration"] = str(curated.get("band6_problem") or "Notice the specific weakness in this Band 6 example.")
-        if payoff:
-            payoff["narration"] = str(curated.get("band7_target") or "The revised version now demonstrates the lesson objective clearly.")
-    elif operator == "EXAMPLE_BUILD":
-        index = next((i for i, scene in enumerate(scenes) if scene["type"] == "before_after"), None)
-        if index is not None and len(scenes) < 8:
-            target = scenes[index]
-            words = target["after"].split()
-            partial = " ".join(words[:max(4, len(words) // 2)]).rstrip(" ,;:") + "…"
-            build, complete = copy.deepcopy(target), copy.deepcopy(target)
-            build["after"] = partial
-            build["narration"] = "Build the improved answer from its main claim."
-            complete["id"] = _unique_scene_id(scenes, target["id"] + "_complete")
-            complete["narration"] = "Now reveal the complete improved answer."
-            build["duration"] = max(2, target["duration"] / 2)
-            complete["duration"] = max(2, target["duration"] - build["duration"])
-            scenes[index:index + 1] = [build, complete]
-    elif operator == "SCENE_TYPE_SEARCH":
-        index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), None)
-        if index is not None:
-            target = scenes[index]
-            midpoint = max(2, len(target["nodes"]) // 2)
-            scenes[index] = {
-                "id": target["id"], "type": "before_after", "duration": target["duration"],
-                "narration": target["narration"],
-                "before": " → ".join(target["nodes"][:midpoint]),
-                "after": " → ".join(target["nodes"][midpoint:]),
-            }
     child.setdefault("ranking", {}).setdefault("optimization", {})["mutations"] = \
         child["ranking"].get("optimization", {}).get("mutations", []) + [operator]
     return child
@@ -315,7 +275,7 @@ def score_candidate(record: dict, use_actual_timing: bool = False) -> Tuple[floa
     features = extract_features(record, use_actual_timing)
     critics = run_critics(features)
     retention = predict_retention(features, critics)
-    base = sum(critics[name]["score"] for name in ("hook", "pacing", "cognitive", "narrative")) / 4
+    base = sum(critics[name]["score"] for name in CRITIC_NAMES) / len(CRITIC_NAMES)
     completion = retention["survival_curve"][-1]["survival"] if retention["survival_curve"] else .5
     score = round(base * .65 + completion * 100 * .35, 3)
     return score, features, critics, retention
@@ -341,10 +301,8 @@ def optimize_video(record: dict, rounds: int = 2, population_size: int = 4) -> T
     population = [original]
     audit_rounds = []
     operators = [
-        "CONSERVATIVE", "HOOK_FIRST", "COMPRESSION", "PAYOFF_EARLY",
-        "SPLIT_LONG_SCENE", "PROGRESSIVE_REVEAL", "HOOK_MERGE_WITH_PROBLEM",
-        "PAYOFF_PREVIEW", "CTA_COMPRESS", "NARRATION_SCREEN_DEDUPLICATION",
-        "EXAMPLE_BUILD", "SCENE_TYPE_SEARCH",
+        "CONSERVATIVE", "HOOK_ARCHETYPE_SWAP", "COMPRESSION",
+        "ANNOTATION_SPLIT", "CTA_COMPRESS",
     ]
     for generation in range(1, min(rounds, 3) + 1):
         children = []
@@ -374,7 +332,7 @@ def optimize_video(record: dict, rounds: int = 2, population_size: int = 4) -> T
     }
     winner["ranking"].update({
         "score": final["proxy_score"], "rank": 1,
-        "features": {name: round(final["critics"][name]["score"] / 100, 3) for name in ("hook", "pacing", "cognitive", "narrative", "grounding")},
+        "features": {name: round(final["critics"][name]["score"] / 100, 3) for name in CRITIC_NAMES + ("grounding",)},
         "retention_prediction": final["retention"],
         "optimization": {
             **winner["ranking"].get("optimization", {}), "parent": "video.json",
