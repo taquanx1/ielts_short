@@ -3,9 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from ielts_short.ai import DEMO_HOOKS, HOOK_IDEA_SEEDS, demo_compile
+from ielts_short.ai import build_hook_variants, category_for, demo_compile
 from ielts_short.pipeline import candidate_document, remove_question_scenes
-from ielts_short.qa import inspect_video
 from ielts_short.render import narrated_scene_duration
 from ielts_short.source import normalize
 
@@ -27,9 +26,11 @@ def test_normalization_and_storyboard(tmp_path):
     extraction, lesson, storyboard = demo_compile(note)
     assert extraction.suitable
     assert lesson.example_language == "en"
-    assert len(storyboard.scenes) == 5
-    assert all(scene.type != "quiz" for scene in storyboard.scenes)
-    assert 30 <= sum(s.duration for s in storyboard.scenes) <= 60
+    assert len(lesson.hook_variants) == 3
+    assert [scene.type for scene in storyboard.scenes] == [
+        "hook_payoff", "essay_annotate", "fix_reveal", "summary_payoff", "cta_loop",
+    ]
+    assert 15 <= sum(s.duration for s in storyboard.scenes) <= 30
 
 
 def test_non_writing_is_skipped(tmp_path):
@@ -38,26 +39,42 @@ def test_non_writing_is_skipped(tmp_path):
     assert not extraction.suitable
 
 
-def test_demo_hooks_are_unique_and_derived_from_seed_bank(tmp_path):
-    note = sample_note(tmp_path)
-    hooks = [demo_compile(note, variant)[2].scenes[0].title for variant in range(len(DEMO_HOOKS))]
-    assert hooks == DEMO_HOOKS
-    assert len(set(hooks)) == len(DEMO_HOOKS)
-    assert len(HOOK_IDEA_SEEDS) == 10
-    assert all(hook not in HOOK_IDEA_SEEDS for hook in hooks)
+def test_hook_variants_cover_all_archetypes():
+    variants = build_hook_variants("cohesion")
+    assert [v.archetype for v in variants] == ["direct_value", "curiosity_gap", "contrarian"]
+    assert all(len(v.narration.split()) <= 12 for v in variants)
+    # The contrarian foil never dismisses the skill actually being fixed.
+    grammar_variants = build_hook_variants("grammar")
+    assert "grammar isn't" not in grammar_variants[2].narration.lower()
 
 
-def test_question_scenes_are_removed_from_generated_storyboards(tmp_path):
-    note = sample_note(tmp_path)
-    storyboard = demo_compile(note)[2]
+def test_category_mapping():
+    assert category_for("Task Response") == "task_response"
+    assert category_for("Coherence & Cohesion") == "cohesion"
+    assert category_for("Lexical Resource") == "vocabulary"
+    assert category_for("Grammatical Range") == "grammar"
+
+
+def test_hook_payoff_visible_from_frame_zero(tmp_path):
+    _, lesson, storyboard = demo_compile(sample_note(tmp_path))
+    hook = storyboard.scenes[0]
+    assert hook.type == "hook_payoff"
+    assert hook.paragraph == lesson.weak_example
+    assert hook.duration <= 3.0
+    assert len(hook.narration.split()) <= 12
+
+
+def test_question_scenes_are_removed_without_inflation(tmp_path):
+    storyboard = demo_compile(sample_note(tmp_path))[2]
+    before = sum(scene.duration for scene in storyboard.scenes)
     remove_question_scenes(storyboard)
-    assert all(scene.type != "quiz" for scene in storyboard.scenes)
-    assert sum(scene.duration for scene in storyboard.scenes) >= 20
+    assert sum(scene.duration for scene in storyboard.scenes) == before
+    assert storyboard.duration_target <= 30
 
 
-def test_non_narration_tail_is_less_than_one_second():
-    assert narrated_scene_duration(4.0, 0) - 4.0 == pytest.approx(0.2)
-    assert narrated_scene_duration(4.0, 1) - 4.0 < 1.0
+def test_non_narration_tail_is_small():
+    assert narrated_scene_duration(4.0, 0) - 4.0 == pytest.approx(0.1)
+    assert narrated_scene_duration(4.0, 1) - 4.0 == pytest.approx(0.35)
 
 
 def test_candidate_metadata_is_centralized(tmp_path):
