@@ -4,14 +4,15 @@ import base64
 import copy
 import json
 import os
+import re
 from pathlib import Path
-from typing import Type, TypeVar
+from typing import Optional, Type, TypeVar
 
 from openai import OpenAI
 from pydantic import BaseModel
 
 from .knowledge import ground_claims
-from .models import Extraction, LessonPlan, SourceNote, Storyboard, VideoAngle
+from .models import Extraction, FixCategory, HookVariant, LessonPlan, SourceNote, Storyboard, VideoAngle
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -43,32 +44,43 @@ class AICompiler:
 
     def lesson(self, extraction: Extraction) -> LessonPlan:
         lesson = self._parse(LessonPlan, LESSON_PROMPT, [{"type": "input_text", "text": extraction.model_dump_json()}])
-        return lesson.model_copy(update={"grounded_claims": ground_claims(extraction.source_claims)})
+        lesson = lesson.model_copy(update={"grounded_claims": ground_claims(extraction.source_claims)})
+        if len(lesson.hook_variants) < 3:
+            lesson = lesson.model_copy(update={"hook_variants": self.hooks(lesson)})
+        return lesson
 
-    def storyboard(self, lesson: LessonPlan, strategy: str = "progressive_reveal") -> Storyboard:
+    def hooks(self, lesson: LessonPlan) -> list[HookVariant]:
+        parsed = self._parse(HookVariantSet, HOOKS_PROMPT, [{"type": "input_text", "text": lesson.model_dump_json(exclude={"hook_variants"})}])
+        return parsed.variants[:3]
+
+    def storyboard(self, lesson: LessonPlan, strategy: str = "single_fix_deep") -> Storyboard:
         instructions = STORYBOARD_PROMPT + f"\nRequired structural strategy: {strategy}."
         return self._parse(Storyboard, instructions, [{"type": "input_text", "text": lesson.model_dump_json()}])
 
 
+class HookVariantSet(BaseModel):
+    variants: list[HookVariant]
+
+
 EXTRACTION_PROMPT = """Analyze an XHS note using its text, images, and popular comments. Output factual source claims, techniques, examples, learner questions, and ranked original video angles. Comments indicate learner interests, never factual evidence. Mark suitable only for IELTS WRITING instruction. Do not translate/reproduce the note as a script."""
-LESSON_PROMPT = """Create one original 30-60 second IELTS writing micro-lesson in English. Exactly one learning objective, at most three concepts. IELTS examples must be English. Never promise a band score or teach an unsupported source claim. Prefer a weak/strong example and a retrieval question."""
-HOOK_IDEA_SEEDS = [
-    "Want a Band 7 in IELTS Writing? Don’t miss this tip.",
-    "If you’re aiming for Band 7+, stop making this writing mistake.",
-    "This one IELTS Writing trick could push you closer to Band 7.",
-    "Still stuck at Band 6.5? This might be why.",
-    "Want to turn your IELTS Writing from Band 6 to Band 7? Watch this.",
-    "Most IELTS candidates lose marks here without realizing it.",
-    "Before your next IELTS Writing test, you need to know this.",
-    "If Band 7 is your goal, never do this in IELTS Writing.",
-    "Your IELTS Writing score may be lower because of this one mistake.",
-    "Here’s what Band 7 IELTS essays do differently.",
-]
+LESSON_PROMPT = """Create one original 20-28 second IELTS writing micro-lesson in English. Exactly one learning objective, one concept. IELTS examples must be English. Never promise a band score or teach an unsupported source claim. The weak_example must be a realistic 1-3 sentence student paragraph that contains the target error; the strong_example is its Band 7 rewrite. Also provide hook_variants: exactly three, one per archetype (direct_value, curiosity_gap, contrarian), each narration at most 12 words, each onscreen_hook at most 8 words."""
 
-STORYBOARD_PROMPT = """Compile the lesson into 6-12 short semantic scenes with a planned total of 20-60 seconds. Prefer 1-5 second scenes and introduce only one new piece of information per scene. Vary structure rather than always using hook → problem → reasoning → comparison. Scene 1 must contain a new, short, eye-catching hook inspired by one of the hook idea seeds below. Preserve the seed's curiosity and Band 7 aspiration, but rewrite it for this lesson; do not copy a seed verbatim and do not guarantee a score. Show the weak example or concrete problem within the first two scenes. Use progressive reveals, short reasoning chunks, early payoff previews, or clause-by-clause example builds according to the required strategy. Do not create a quiz, retrieval-question, or QUICK CHECK scene. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, and cta. Scene types may repeat. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates.
+HOOKS_PROMPT = """Write exactly three spoken hooks for this IELTS writing micro-lesson, one per archetype:
+- direct_value: state the concrete payoff immediately (e.g. "This one edit takes this sentence from Band 6 to Band 7.").
+- curiosity_gap: open an unresolved question about this exact sentence (e.g. "The examiner stopped trusting this essay at word four. Here's why.").
+- contrarian: overturn a common belief (e.g. "Your grammar isn't the problem. This vague example is.").
+Rules: narration at most 12 words, complete in under 2.5 seconds of speech; onscreen_hook at most 8 words; refer to the lesson's actual weak example; never guarantee a band score."""
 
-Hook idea seeds:
-""" + "\n".join(f"- {seed}" for seed in HOOK_IDEA_SEEDS)
+STORYBOARD_PROMPT = """Compile the lesson into exactly this scene grammar, in order: hook_payoff, essay_annotate, one or two fix_reveal scenes, summary_payoff, cta_loop. Planned total 18-28 seconds; every scene 0.8-7 seconds.
+
+The video imitates an essay-marking product: a short student example with colored numbered underlines and examiner notes. Examples must be short and focused: the weak example is ONE student sentence of at most 14 words; the Band 7 rewrite is one sentence of at most 22 words. The narration must read each example aloud verbatim when it appears.
+- hook_payoff: paragraph = the weak sentence (visible from frame 0), strikethrough_text = the weak fragment, corrected_text = the Band 7 rewrite. Narration = the direct_value hook variant, at most 12 words. Duration at most 3 seconds. The payoff is shown before it is explained.
+- essay_annotate: paragraph = the weak sentence; annotations = 1-3 spans whose text is an EXACT substring of the paragraph, each with a category (grammar, cohesion, vocabulary, task_response). Narration = "Weak example: " followed by the weak sentence verbatim. Include open_loop: one short on-screen tease about the fix.
+- fix_reveal: original = the exact weak fragment, corrected = the Band 7 wording, explanation at most 14 words, optional also_accepted alternative.
+- summary_payoff: before = weak sentence, after = Band 7 rewrite. Narration = "Now the Band 7 version: " followed by the rewrite verbatim.
+- cta_loop narration must be exactly: 'Follow for daily tips. Practice free at DearKiwi.com.' Duration at most 3 seconds.
+
+Total narration across all scenes at most 78 words. Never guarantee a band score. Narration and on-screen copy are English. Keep on-screen text concise; do not specify coordinates."""
 
 
 DEMO_LESSONS = [
@@ -213,23 +225,117 @@ DEMO_LESSONS = [
 ]
 
 
-DEMO_HOOKS = [
-    "Want Band 7? Build stronger arguments.",
-    "Aiming for Band 7+? Fix your thesis.",
-    "Could specific examples lift your writing?",
-    "Still at Band 6.5? Check your cohesion.",
-    "Want Band 7? Sharpen your conclusion.",
-    "Many candidates lose marks in topic sentences.",
-    "Before test day, soften absolute claims.",
-    "Band 7 goal? Answer every task part.",
-    "Could one vague claim lower your score?",
-    "What do stronger IELTS essays do differently?",
-    "Before Band 7, fix informal vocabulary.",
-    "Could repeated words lower your score?",
-    "What do balanced Band 7 arguments include?",
-    "Before your test, fix this punctuation mistake.",
-    "Does your paragraph sound too repetitive?",
-]
+CRITERION_CATEGORIES = {
+    "task response": "task_response",
+    "coherence": "cohesion",
+    "cohesion": "cohesion",
+    "lexical": "vocabulary",
+    "vocabulary": "vocabulary",
+    "grammar": "grammar",
+    "grammatical": "grammar",
+    "punctuation": "grammar",
+}
+
+CATEGORY_LABELS = {
+    "grammar": "grammar",
+    "cohesion": "cohesion",
+    "vocabulary": "vocabulary",
+    "task_response": "task response",
+}
+
+
+def category_for(text: str) -> FixCategory:
+    lowered = (text or "").lower()
+    for keyword, category in CRITERION_CATEGORIES.items():
+        if keyword in lowered:
+            return category
+    return "task_response"
+
+
+def build_hook_variants(category: FixCategory) -> list[HookVariant]:
+    # The contrarian hook dismisses a *different* skill than the one being fixed.
+    foil = "grammar" if category != "grammar" else "vocabulary"
+    return [
+        HookVariant(
+            archetype="direct_value",
+            narration="This one edit takes this sentence from Band 6 to Band 7.",
+            onscreen_hook="One edit: Band 6 → 7",
+        ),
+        HookVariant(
+            archetype="curiosity_gap",
+            narration="An examiner marked this sentence down. The reason surprises most students.",
+            onscreen_hook="Why did this lose marks?",
+        ),
+        HookVariant(
+            archetype="contrarian",
+            narration=f"Your {foil} isn't the problem. This sentence is.",
+            onscreen_hook=f"It's not your {foil}",
+        ),
+    ]
+
+
+CTA_NARRATION = "Follow for daily tips. Practice free at DearKiwi.com."
+
+
+def _focus_example(text: str, max_words: int) -> str:
+    """One short, focused example sentence — on screen and read aloud verbatim."""
+    text = re.sub(r"\s+", " ", str(text)).strip()
+    # Curated records sometimes describe prompt+response; keep only the response clause.
+    match = re.search(r"Response:\s*(.+)", text)
+    if match:
+        text = match.group(1).strip()
+    text = re.sub(r"^(?:Prompt|Response|Example)\s*:\s*", "", text)
+    words = text.split()
+    if len(words) > max_words:
+        kept = words[:max_words]
+        # Prefer ending on a clause boundary so the spoken example sounds complete.
+        comma_positions = [i for i, word in enumerate(kept) if word.endswith((",", ";"))]
+        if comma_positions and comma_positions[-1] >= max_words // 2:
+            kept = kept[: comma_positions[-1] + 1]
+        else:
+            stopwords = {"the", "a", "an", "of", "to", "and", "or", "but", "which",
+                         "that", "is", "are", "with", "for", "in", "on", "their"}
+            while kept and kept[-1].lower().strip(",;:.") in stopwords:
+                kept.pop()
+        text = " ".join(kept).rstrip(" ,;:.") + "."
+    if text and text[0].islower():
+        text = text[0].upper() + text[1:]
+    return text
+
+
+def build_annotation_storyboard(weak: str, strong: str, category: FixCategory,
+                                explanation: str, also_accepted: Optional[str],
+                                hook_variants: list[HookVariant]) -> Storyboard:
+    """One deterministic annotation-UI storyboard: hook payoff → annotate → fix → payoff → CTA.
+
+    The examples stay short and focused, and the narration reads them aloud verbatim.
+    """
+    weak = _focus_example(weak, 14)
+    strong = _focus_example(strong, 22)
+    direct = next((v for v in hook_variants if v.archetype == "direct_value"), hook_variants[0])
+    open_loop = "The fix is the one most students never see coming."
+    label = CATEGORY_LABELS[category]
+    return Storyboard(duration_target=22, scenes=[
+        {"id": "scene_01", "type": "hook_payoff", "duration": 2.5,
+         "narration": direct.narration, "paragraph": weak, "strikethrough_text": weak,
+         "corrected_text": strong, "onscreen_hook": direct.onscreen_hook,
+         "archetype": direct.archetype},
+        {"id": "scene_02", "type": "essay_annotate", "duration": 5,
+         "narration": f"Weak example: {weak}",
+         "paragraph": weak,
+         "annotations": [{"index": 1, "text": weak, "category": category}],
+         "focus_index": 1, "open_loop": open_loop},
+        {"id": "scene_03", "type": "fix_reveal", "duration": 6,
+         "narration": f"The {label} fix: {_focus_example(explanation, 12)}",
+         "annotation_index": 1, "category": category, "original": weak,
+         "corrected": strong, "explanation": _focus_example(explanation, 14),
+         "also_accepted": _mobile_text(also_accepted, 120) if also_accepted else None},
+        {"id": "scene_04", "type": "summary_payoff", "duration": 5.5,
+         "narration": f"Now the Band 7 version: {strong}",
+         "before": weak, "after": strong},
+        {"id": "scene_05", "type": "cta_loop", "duration": 3,
+         "narration": CTA_NARRATION, "title": "Practice this tip free", "subtitle": "DearKiwi.com"},
+    ])
 
 
 def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, LessonPlan, Storyboard]:
@@ -241,7 +347,10 @@ def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, Lesson
     if any(x in title_tags for x in ("口语", "阅读", "speaking", "reading")):
         suitable = False
     spec = DEMO_LESSONS[variant % len(DEMO_LESSONS)]
-    hook = DEMO_HOOKS[variant % len(DEMO_HOOKS)]
+    category = category_for(spec["topic"] + " " + spec["concept"])
+    hook_variants = build_hook_variants(category)
+    weak = _focus_example(spec["weak"], 14)
+    strong = _focus_example(spec["strong"], 22)
     extraction = Extraction(
         suitable=suitable,
         suitability_reason="Contains an IELTS writing signal." if suitable else "No clear IELTS writing lesson signal.",
@@ -253,26 +362,15 @@ def demo_compile(note: SourceNote, variant: int = 0) -> tuple[Extraction, Lesson
         potential_video_angles=[VideoAngle(angle=spec["topic"], strength=.82)],
     )
     lesson = LessonPlan(
-        learning_objective=spec["objective"], hook=spec["hook"], concept=spec["concept"],
-        weak_example=spec["weak"], strong_example=spec["strong"], retrieval_question=spec["question"],
+        learning_objective=spec["objective"], hook=hook_variants[0].narration, concept=spec["concept"],
+        weak_example=weak, strong_example=strong, retrieval_question=spec["question"],
+        hook_variants=hook_variants,
     )
-    storyboard = Storyboard(duration_target=38, scenes=[
-        {"id":"scene_01","type":"title_card","duration":2,"narration":hook,"title":hook,"subtitle":spec["topic"]},
-        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Weak example: {lesson.weak_example} The key idea is unclear.","text":lesson.weak_example,"highlight":"too vague or repetitive"},
-        {"id":"scene_03","type":"reasoning_chain","duration":10,"narration":f"Follow four steps: {spec['chain'][0]}; {spec['chain'][1]}; {spec['chain'][2]}; and {spec['chain'][3]}.","nodes":spec["chain"]},
-        {"id":"scene_04","type":"before_after","duration":11,"narration":f"Now the improved example: {lesson.strong_example} This version makes the support explicit.","before":lesson.weak_example,"after":lesson.strong_example},
-        {"id":"scene_05","type":"cta","duration":7,"narration":"Follow for daily IELTS tips — and practice this tip free at DearKiwi.com","title":"Practice this tip free","subtitle":"DearKiwi.com"},
-    ])
+    storyboard = build_annotation_storyboard(
+        weak=weak, strong=strong, category=category,
+        explanation=spec["concept"], also_accepted=None, hook_variants=hook_variants,
+    )
     return extraction, lesson, storyboard
-
-
-CURATED_HOOKS = {
-    "answer_every_part_of_the_prompt": "Want Band 7? Answer every task part.",
-    "state_a_clear_position_early": "Aiming for Band 7+? State your position.",
-    "develop_the_logic_chain": "Still at Band 6.5? Develop your logic.",
-    "use_specific_examples": "Band 7 essays use specific evidence.",
-    "fewer_ideas_more_depth": "Want Band 7? Develop fewer ideas deeply.",
-}
 
 
 def _mobile_text(text: str, limit: int = 175) -> str:
@@ -287,13 +385,13 @@ def compile_curated_tip(note: SourceNote, variant: int = 0) -> tuple[Extraction,
     data = note.curated_content
     slug = str(data.get("slug") or note.source_id)
     topic = slug.replace("_", " ").title()
-    method = [str(step) for step in data.get("micro_method") or []][:4]
-    while len(method) < 2:
-        method.append(str(data.get("tip") or "Apply the improvement clearly."))
-    weak = _mobile_text(str(data.get("weak_example") or data.get("band6_problem") or ""))
-    strong = _mobile_text(str(data.get("band7_example") or data.get("band7_target") or ""))
-    hook = CURATED_HOOKS.get(slug, str(data.get("lesson_question") or "Want stronger IELTS writing?"))
+    weak = _focus_example(str(data.get("weak_example") or data.get("band6_problem") or ""), 14)
+    strong = _focus_example(str(data.get("band7_example") or data.get("band7_target") or ""), 22)
     concept = str(data.get("tip") or "")
+    category = category_for(str(data.get("criterion") or "") + " " + topic)
+    hook_variants = build_hook_variants(category)
+    quick_check = data.get("quick_check") or {}
+    also_accepted = str(quick_check.get("explanation") or "") or None
     extraction = Extraction(
         suitable=True,
         suitability_reason="Curated IELTS writing Band 6 to Band 7 lesson.",
@@ -303,26 +401,16 @@ def compile_curated_tip(note: SourceNote, variant: int = 0) -> tuple[Extraction,
         potential_video_angles=[VideoAngle(angle=topic, strength=.95)],
     )
     lesson = LessonPlan(
-        learning_objective=concept, hook=hook, concept=concept,
+        learning_objective=concept, hook=hook_variants[0].narration, concept=concept,
         weak_example=weak, strong_example=strong,
         retrieval_question=str(data.get("lesson_question") or "How can you improve this?"),
+        hook_variants=hook_variants,
     )
-    storyboard = Storyboard(duration_target=37, scenes=[
-        {"id":"scene_01","type":"title_card","duration":2,"narration":hook,"title":hook,"subtitle":str(data.get("criterion") or "IELTS Writing")},
-        {"id":"scene_02","type":"sentence_highlight","duration":7,"narration":f"Here is the Band 6 problem: {weak}","text":weak,"highlight":_mobile_text(str(data.get("band6_problem") or "Needs clearer development"), 80)},
-        {"id":"scene_03","type":"reasoning_chain","duration":10,"narration":"Use these steps: " + "; ".join(method) + ".","nodes":method},
-        {"id":"scene_04","type":"before_after","duration":11,"narration":f"Now compare the Band 7 version: {strong}","before":weak,"after":strong},
-        {"id":"scene_05","type":"cta","duration":7,"narration":"Follow for daily IELTS tips — and practice this tip free at DearKiwi.com","title":"Practice this tip free","subtitle":"DearKiwi.com"},
-    ])
+    storyboard = build_annotation_storyboard(
+        weak=weak, strong=strong, category=category,
+        explanation=concept, also_accepted=also_accepted, hook_variants=hook_variants,
+    )
     return extraction, lesson, storyboard
-
-
-def _split_narration(text: str) -> tuple[str, str]:
-    words = text.split()
-    midpoint = max(1, len(words) // 2)
-    first = " ".join(words[:midpoint]).rstrip(" ,;:") + "."
-    second = " ".join(words[midpoint:]).strip()
-    return first, second or "Continue with the next step."
 
 
 def _new_scene_id(scenes: list[dict], base: str) -> str:
@@ -334,86 +422,49 @@ def _new_scene_id(scenes: list[dict], base: str) -> str:
     return candidate
 
 
-def _split_reasoning(scenes: list[dict]) -> None:
-    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), None)
+def _split_fix(scenes: list[dict]) -> None:
+    """Split one fix_reveal into a rapid correction card plus a why-it-works card."""
+    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "fix_reveal"), None)
     if index is None:
         return
     target = scenes[index]
-    nodes = target.get("nodes", [])
-    if len(nodes) < 3:
-        return
-    first, second = copy.deepcopy(target), copy.deepcopy(target)
-    midpoint = max(2, len(nodes) // 2)
-    first["nodes"] = nodes[:midpoint]
-    second["nodes"] = nodes[midpoint - 1:]
-    first["narration"], second["narration"] = _split_narration(target["narration"])
-    second["id"] = _new_scene_id(scenes, target["id"] + "_reveal")
-    scenes[index:index + 1] = [first, second]
+    fix, why = copy.deepcopy(target), copy.deepcopy(target)
+    fix["narration"] = "Strike the weak wording. Here is the Band 7 version."
+    fix["also_accepted"] = None
+    why["id"] = _new_scene_id(scenes, target["id"] + "_why")
+    why["narration"] = _mobile_text(target["explanation"], 120)
+    scenes[index:index + 1] = [fix, why]
 
 
-def _split_comparison(scenes: list[dict]) -> None:
-    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "before_after"), None)
-    if index is None:
-        return
-    target = scenes[index]
-    build, complete = copy.deepcopy(target), copy.deepcopy(target)
-    words = target["after"].split()
-    build["after"] = " ".join(words[:max(4, len(words) // 2)]).rstrip(" ,;:") + "…"
-    build["narration"] = "Build the improved answer from its main claim."
-    complete["id"] = _new_scene_id(scenes, target["id"] + "_complete")
-    complete["narration"] = "Now reveal the complete improved answer. " + target["narration"]
-    scenes[index:index + 1] = [build, complete]
-
-
-def _split_problem(scenes: list[dict]) -> None:
-    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "sentence_highlight"), None)
-    if index is None:
-        return
-    target = scenes[index]
-    first, second = copy.deepcopy(target), copy.deepcopy(target)
-    first["narration"], second["narration"] = _split_narration(target["narration"])
-    second["id"] = _new_scene_id(scenes, target["id"] + "_focus")
-    second["highlight"] = "Focus on the exact weakness"
-    scenes[index:index + 1] = [first, second]
-
-
-def _retime_short_scenes(scenes: list[dict]) -> None:
+def _retime_scenes(scenes: list[dict]) -> None:
+    """Narration-paced durations, compressed into the 15-30 second contract."""
     for scene in scenes:
         words = len(scene.get("narration", "").split())
-        scene["duration"] = round(max(.8, min(6.0, words / 2.6 + .6)), 3)
+        floor = 2.0 if scene["type"] in {"hook_payoff", "cta_loop"} else 2.5
+        scene["duration"] = round(max(floor, min(7.0, words / 2.6 + .6)), 3)
     total = sum(scene["duration"] for scene in scenes)
-    if total < 20:
-        missing = 20 - total
+    if total > 28:
+        factor = 28 / total
         for scene in scenes:
-            addition = min(missing, 6.0 - scene["duration"])
-            scene["duration"] += addition
-            missing -= addition
-            if missing <= 0:
-                break
+            scene["duration"] = round(max(.8, scene["duration"] * factor), 3)
+    elif total < 15:
+        factor = 15.5 / total
+        for scene in scenes:
+            scene["duration"] = round(min(7.0, scene["duration"] * factor), 3)
 
 
 def create_storyboard_variant(storyboard: Storyboard, strategy: str) -> Storyboard:
     """Create structural diversity before retention optimization begins."""
     scenes = [scene.model_dump(mode="json") for scene in storyboard.scenes]
-    if strategy == "progressive_reveal":
-        _split_reasoning(scenes); _split_comparison(scenes)
-    elif strategy == "micro_scenes":
-        _split_problem(scenes); _split_reasoning(scenes); _split_comparison(scenes)
+    if strategy == "two_fix_rapid":
+        _split_fix(scenes)
     elif strategy == "payoff_first_reveal":
-        _split_reasoning(scenes); _split_comparison(scenes)
-        payoff = [scene for scene in scenes if scene["type"] == "before_after"]
-        scenes = [scene for scene in scenes if scene["type"] != "before_after"]
-        solution_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), 2)
-        scenes[solution_index:solution_index] = payoff
-    elif strategy == "hook_problem_steps":
-        _split_problem(scenes); _split_reasoning(scenes)
-        hook = next((scene for scene in scenes if scene["type"] == "title_card"), None)
-        if hook:
-            hook["subtitle"] = "Spot the problem, then build the fix"
-    else:
-        _split_reasoning(scenes)
-    _retime_short_scenes(scenes)
-    return Storyboard(duration_target=sum(scene["duration"] for scene in scenes), scenes=scenes)
+        payoff = [scene for scene in scenes if scene["type"] == "summary_payoff"]
+        scenes = [scene for scene in scenes if scene["type"] != "summary_payoff"]
+        scenes[1:1] = payoff
+    # "single_fix_deep" (and unknown strategies) keep the base structure.
+    _retime_scenes(scenes)
+    return Storyboard(duration_target=min(30, sum(scene["duration"] for scene in scenes)), scenes=scenes)
 
 
 def ai_available(api_key_env: str = "OPENAI_API_KEY") -> bool:

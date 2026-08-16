@@ -47,17 +47,8 @@ def allocate_video_dir(output_root: Path, source_id: str, sequence: int) -> Path
 
 
 def remove_question_scenes(storyboard) -> None:
-    """Enforce the current five-part lesson grammar before optimization."""
+    """Strip quiz-style scenes; never inflate durations — completion rate rules."""
     storyboard.scenes = [scene for scene in storyboard.scenes if scene.type != "quiz"]
-    if len(storyboard.scenes) < 4:
-        raise ValueError("Storyboard has fewer than four scenes after removing question scenes")
-    missing = max(0.0, 20.0 - sum(scene.duration for scene in storyboard.scenes))
-    for scene in storyboard.scenes:
-        if missing <= 0:
-            break
-        addition = min(missing, 12.0 - scene.duration)
-        scene.duration += addition
-        missing -= addition
-    if missing > 0:
-        raise ValueError("Storyboard cannot reach the 20-second planning minimum")
-    storyboard.duration_target = sum(scene.duration for scene in storyboard.scenes)
+    if len(storyboard.scenes) < 3:
+        raise ValueError("Storyboard has fewer than three scenes after removing question scenes")
+    storyboard.duration_target = min(30.0, sum(scene.duration for scene in storyboard.scenes))

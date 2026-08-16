@@ -53,6 +53,16 @@ class GroundedClaim(BaseModel):
     rationale: str
 
 
+HookArchetype = Literal["direct_value", "curiosity_gap", "contrarian"]
+FixCategory = Literal["grammar", "cohesion", "vocabulary", "task_response"]
+
+
+class HookVariant(BaseModel):
+    archetype: HookArchetype
+    narration: str
+    onscreen_hook: str
+
+
 class LessonPlan(BaseModel):
     learning_objective: str
     target_level: str = "Band 5.5-7"
@@ -61,68 +71,101 @@ class LessonPlan(BaseModel):
     weak_example: str
     strong_example: str
     retrieval_question: str
+    hook_variants: List[HookVariant] = Field(default_factory=list)
     grounded_claims: List[GroundedClaim] = Field(default_factory=list)
     instruction_language: str = "en"
     example_language: Literal["en"] = "en"
 
 
+class AnnotationSpan(BaseModel):
+    index: int = Field(ge=1, le=3)
+    text: str
+    category: FixCategory
+
+
 class BaseScene(BaseModel):
     id: str
-    duration: float = Field(ge=0.8, le=12)
+    # Planned durations should stay ≤7s (the pacing critic enforces it); the cap
+    # leaves headroom because rendering overwrites duration with measured speech.
+    duration: float = Field(ge=0.8, le=9)
     narration: str
 
 
-class TitleCard(BaseScene):
-    type: Literal["title_card"]
-    title: str
-    subtitle: str = ""
+class HookPayoff(BaseScene):
+    """Scene 1: the payoff is already on screen at frame 0 — strikethrough + fix."""
+    type: Literal["hook_payoff"]
+    paragraph: str
+    strikethrough_text: str
+    corrected_text: str
+    band_chip: str = "Band 6 → 7"
+    onscreen_hook: str = ""
+    archetype: HookArchetype = "direct_value"
 
 
-class SentenceHighlight(BaseScene):
-    type: Literal["sentence_highlight"]
-    text: str
-    highlight: str
+class EssayAnnotate(BaseScene):
+    """The annotated student paragraph with colored numbered underlines."""
+    type: Literal["essay_annotate"]
+    paragraph: str
+    annotations: List[AnnotationSpan] = Field(min_length=1, max_length=3)
+    focus_index: int = 1
+    open_loop: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_spans(self):
+        for span in self.annotations:
+            if span.text not in self.paragraph:
+                raise ValueError(f"annotation text {span.text!r} is not a substring of the paragraph")
+        return self
 
 
-class ReasoningChain(BaseScene):
-    type: Literal["reasoning_chain"]
-    nodes: List[str] = Field(min_length=2, max_length=4)
+class FixReveal(BaseScene):
+    """Examiner-note card: red strikethrough original → green corrected text."""
+    type: Literal["fix_reveal"]
+    annotation_index: int = Field(ge=1, le=3)
+    category: FixCategory
+    original: str
+    corrected: str
+    explanation: str
+    also_accepted: Optional[str] = None
 
 
-class BeforeAfter(BaseScene):
-    type: Literal["before_after"]
+class SummaryPayoff(BaseScene):
+    type: Literal["summary_payoff"]
     before: str
     after: str
+    band_from: float = 6.0
+    band_to: float = 7.0
 
 
-class Quiz(BaseScene):
-    type: Literal["quiz"]
-    question: str
-    answers: List[str] = Field(min_length=2, max_length=3)
-    correct_index: int = 0
-
-
-class CTA(BaseScene):
-    type: Literal["cta"]
+class CTALoop(BaseScene):
+    type: Literal["cta_loop"]
     title: str
     subtitle: str = ""
+    loop_cut_seconds: float = Field(default=0.3, ge=0.0, le=1.0)
 
 
-Scene = Union[TitleCard, SentenceHighlight, ReasoningChain, BeforeAfter, Quiz, CTA]
+Scene = Union[HookPayoff, EssayAnnotate, FixReveal, SummaryPayoff, CTALoop]
+
+MAX_TOTAL_SECONDS = 30.0
+MAX_NARRATION_WORDS = 78
+
+
+def narration_word_count(storyboard: "Storyboard") -> int:
+    return sum(len(scene.narration.split()) for scene in storyboard.scenes)
 
 
 class Storyboard(BaseModel):
     version: Literal["1.0"] = "1.0"
-    duration_target: float = Field(ge=30, le=60)
+    duration_target: float = Field(ge=15, le=MAX_TOTAL_SECONDS)
     aspect_ratio: Literal["9:16"] = "9:16"
-    scenes: List[Scene] = Field(min_length=4, max_length=12)
+    scenes: List[Scene] = Field(min_length=3, max_length=8)
 
     @model_validator(mode="after")
     def validate_timing(self):
         total = sum(s.duration for s in self.scenes)
-        if not 19.5 <= total <= 60.5:
-            raise ValueError(f"planned scene duration total must be 20-60 seconds, got {total}")
-        self.duration_target = total
+        if not 14.5 <= total <= MAX_TOTAL_SECONDS + 0.5:
+            raise ValueError(f"planned scene duration total must be 15-30 seconds, got {total}")
+        self.duration_target = min(total, MAX_TOTAL_SECONDS)
         return self
 
 
