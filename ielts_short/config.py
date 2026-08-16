@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 import yaml
 from pydantic import BaseModel, Field
@@ -28,23 +28,42 @@ class ElevenLabsConfig(BaseModel):
 
 class RetentionOptimizerConfig(BaseModel):
     enabled: bool = True
+    input: Path = Path("./outputs/01_ideas")
+    output: Path = Path("./outputs/02_optimized")
+    top_n: int = Field(default=3, ge=1)
     rounds: int = Field(default=2, ge=1, le=3)
     population_size: int = Field(default=12, ge=2, le=12)
 
 
-class AppConfig(BaseModel):
+class IdeaGeneratorConfig(BaseModel):
     input: Path = Path("./data/xhs")
-    output: Path = Path("./outputs")
+    output: Path = Path("./outputs/01_ideas")
     language: str = "en"
     mode: Literal["auto", "openai", "demo"] = "auto"
-    videos: Optional[int] = Field(default=None, ge=1)
+    ideas: int = Field(default=10, ge=1)
+    variants_per_idea: int = Field(default=4, ge=1, le=5)
+    strategies: List[str] = Field(default_factory=lambda: [
+        "progressive_reveal", "micro_scenes", "payoff_first_reveal", "hook_problem_steps",
+    ])
     limit: Optional[int] = Field(default=None, ge=1)
-    lesson_offset: int = Field(default=0, ge=0)
     input_offset: int = Field(default=0, ge=0)
+    lesson_offset: int = Field(default=0, ge=0)
     cache_images: bool = True
+
+
+class RendererConfig(BaseModel):
+    input: Path = Path("./outputs/02_optimized")
+    output: Path = Path("./outputs/03_rendered")
+    language: str = "en"
+
+
+class AppConfig(BaseModel):
+    workspace: Path = Path("./outputs")
     openai: OpenAIConfig = Field(default_factory=OpenAIConfig)
     elevenlabs: ElevenLabsConfig
+    idea_generator: IdeaGeneratorConfig = Field(default_factory=IdeaGeneratorConfig)
     retention_optimizer: RetentionOptimizerConfig = Field(default_factory=RetentionOptimizerConfig)
+    renderer: RendererConfig = Field(default_factory=RendererConfig)
 
 
 def load_config(path: Path) -> AppConfig:

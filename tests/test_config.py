@@ -12,6 +12,11 @@ def test_load_project_config():
     assert config.elevenlabs.speech_speed == 1.0
     assert config.openai.model == "gpt-5-mini"
     assert config.retention_optimizer.enabled
+    assert config.idea_generator.ideas == 10
+    assert config.idea_generator.variants_per_idea == 4
+    assert config.idea_generator.input == Path("data/xhs")
+    assert config.retention_optimizer.top_n == 3
+    assert config.renderer.output == Path("outputs/03_rendered")
 
 
 def test_rejects_invalid_speech_speed(tmp_path):

@@ -52,7 +52,7 @@ def test_question_scenes_are_removed_from_generated_storyboards(tmp_path):
     storyboard = demo_compile(note)[2]
     remove_question_scenes(storyboard)
     assert all(scene.type != "quiz" for scene in storyboard.scenes)
-    assert sum(scene.duration for scene in storyboard.scenes) >= 30
+    assert sum(scene.duration for scene in storyboard.scenes) >= 20
 
 
 def test_non_narration_tail_is_less_than_one_second():

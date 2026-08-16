@@ -68,7 +68,7 @@ class LessonPlan(BaseModel):
 
 class BaseScene(BaseModel):
     id: str
-    duration: float = Field(ge=2, le=15)
+    duration: float = Field(ge=0.8, le=12)
     narration: str
 
 
@@ -115,13 +115,13 @@ class Storyboard(BaseModel):
     version: Literal["1.0"] = "1.0"
     duration_target: float = Field(ge=30, le=60)
     aspect_ratio: Literal["9:16"] = "9:16"
-    scenes: List[Scene] = Field(min_length=4, max_length=8)
+    scenes: List[Scene] = Field(min_length=4, max_length=12)
 
     @model_validator(mode="after")
     def validate_timing(self):
         total = sum(s.duration for s in self.scenes)
-        if not 29.5 <= total <= 60.5:
-            raise ValueError(f"scene duration total must be 30-60 seconds, got {total}")
+        if not 19.5 <= total <= 60.5:
+            raise ValueError(f"planned scene duration total must be 20-60 seconds, got {total}")
         self.duration_target = total
         return self
 

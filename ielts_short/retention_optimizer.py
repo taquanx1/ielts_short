@@ -205,13 +205,14 @@ def mutate(parent: dict, operator: str) -> dict:
             if scene["type"] in {"sentence_highlight", "reasoning_chain", "before_after"}:
                 scene["narration"] = _trim_filler(scene["narration"])
     elif operator == "HOOK_FIRST":
-        hook = next(s for s in scenes if s["type"] == "title_card")
-        problem = next(s for s in scenes if s["type"] == "sentence_highlight")
-        weak = child["lesson"]["weak_example"].split(".")[0]
-        hook_text = f"Can you spot this writing mistake? {weak}"
-        hook["title"] = "Can you spot this writing mistake?"
-        hook["narration"] = hook_text
-        problem["narration"] = _trim_filler(problem["narration"])
+        hook = next((s for s in scenes if s["type"] == "title_card"), None)
+        problem = next((s for s in scenes if s["type"] == "sentence_highlight"), None)
+        if hook and problem:
+            weak = child["lesson"]["weak_example"].split(".")[0]
+            hook_text = f"Can you spot this writing mistake? {weak}"
+            hook["title"] = "Can you spot this writing mistake?"
+            hook["narration"] = hook_text
+            problem["narration"] = _trim_filler(problem["narration"])
     elif operator == "COMPRESSION":
         for scene in scenes:
             narration = _trim_filler(scene["narration"])
@@ -220,9 +221,9 @@ def mutate(parent: dict, operator: str) -> dict:
                 narration = " ".join(words[:34]).rstrip(" ,;:") + "."
             scene["narration"] = narration
     elif operator == "PAYOFF_EARLY":
-        payoff_index = next(i for i, scene in enumerate(scenes) if scene["type"] == "before_after")
-        solution_index = next(i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain")
-        if payoff_index > solution_index:
+        payoff_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "before_after"), None)
+        solution_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), None)
+        if payoff_index is not None and solution_index is not None and payoff_index > solution_index:
             payoff = scenes.pop(payoff_index)
             scenes.insert(solution_index, payoff)
     elif operator == "SPLIT_LONG_SCENE":

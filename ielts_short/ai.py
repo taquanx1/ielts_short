@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
 from pathlib import Path
@@ -44,8 +45,9 @@ class AICompiler:
         lesson = self._parse(LessonPlan, LESSON_PROMPT, [{"type": "input_text", "text": extraction.model_dump_json()}])
         return lesson.model_copy(update={"grounded_claims": ground_claims(extraction.source_claims)})
 
-    def storyboard(self, lesson: LessonPlan) -> Storyboard:
-        return self._parse(Storyboard, STORYBOARD_PROMPT, [{"type": "input_text", "text": lesson.model_dump_json()}])
+    def storyboard(self, lesson: LessonPlan, strategy: str = "progressive_reveal") -> Storyboard:
+        instructions = STORYBOARD_PROMPT + f"\nRequired structural strategy: {strategy}."
+        return self._parse(Storyboard, instructions, [{"type": "input_text", "text": lesson.model_dump_json()}])
 
 
 EXTRACTION_PROMPT = """Analyze an XHS note using its text, images, and popular comments. Output factual source claims, techniques, examples, learner questions, and ranked original video angles. Comments indicate learner interests, never factual evidence. Mark suitable only for IELTS WRITING instruction. Do not translate/reproduce the note as a script."""
@@ -63,7 +65,7 @@ HOOK_IDEA_SEEDS = [
     "Here’s what Band 7 IELTS essays do differently.",
 ]
 
-STORYBOARD_PROMPT = """Compile the lesson into 4-8 semantic scenes totaling 30-60 seconds. Scene 1 must be a title_card with a new, short, eye-catching hook inspired by one of the hook idea seeds below. Preserve the seed's curiosity and Band 7 aspiration, but rewrite it for this lesson; do not copy a seed verbatim and do not guarantee a score. Make the hook different for every video and keep it instantly understandable. Scene 2 must immediately show and read the key weak example using sentence_highlight; do not add background or definitions between the hook and example. Do not create a quiz, retrieval-question, or QUICK CHECK scene. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, and cta. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates.
+STORYBOARD_PROMPT = """Compile the lesson into 6-12 short semantic scenes with a planned total of 20-60 seconds. Prefer 1-5 second scenes and introduce only one new piece of information per scene. Vary structure rather than always using hook → problem → reasoning → comparison. Scene 1 must contain a new, short, eye-catching hook inspired by one of the hook idea seeds below. Preserve the seed's curiosity and Band 7 aspiration, but rewrite it for this lesson; do not copy a seed verbatim and do not guarantee a score. Show the weak example or concrete problem within the first two scenes. Use progressive reveals, short reasoning chunks, early payoff previews, or clause-by-clause example builds according to the required strategy. Do not create a quiz, retrieval-question, or QUICK CHECK scene. The final CTA narration must be exactly: 'Follow for daily IELTS tips — and practice this tip free at DearKiwi.com'. Use only title_card, sentence_highlight, reasoning_chain, before_after, and cta. Scene types may repeat. Narration and on-screen copy are English. Keep mobile text concise; do not specify coordinates.
 
 Hook idea seeds:
 """ + "\n".join(f"- {seed}" for seed in HOOK_IDEA_SEEDS)
@@ -313,6 +315,105 @@ def compile_curated_tip(note: SourceNote, variant: int = 0) -> tuple[Extraction,
         {"id":"scene_05","type":"cta","duration":7,"narration":"Follow for daily IELTS tips — and practice this tip free at DearKiwi.com","title":"Practice this tip free","subtitle":"DearKiwi.com"},
     ])
     return extraction, lesson, storyboard
+
+
+def _split_narration(text: str) -> tuple[str, str]:
+    words = text.split()
+    midpoint = max(1, len(words) // 2)
+    first = " ".join(words[:midpoint]).rstrip(" ,;:") + "."
+    second = " ".join(words[midpoint:]).strip()
+    return first, second or "Continue with the next step."
+
+
+def _new_scene_id(scenes: list[dict], base: str) -> str:
+    used = {scene["id"] for scene in scenes}
+    index, candidate = 2, base
+    while candidate in used:
+        candidate = f"{base}_{index}"
+        index += 1
+    return candidate
+
+
+def _split_reasoning(scenes: list[dict]) -> None:
+    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), None)
+    if index is None:
+        return
+    target = scenes[index]
+    nodes = target.get("nodes", [])
+    if len(nodes) < 3:
+        return
+    first, second = copy.deepcopy(target), copy.deepcopy(target)
+    midpoint = max(2, len(nodes) // 2)
+    first["nodes"] = nodes[:midpoint]
+    second["nodes"] = nodes[midpoint - 1:]
+    first["narration"], second["narration"] = _split_narration(target["narration"])
+    second["id"] = _new_scene_id(scenes, target["id"] + "_reveal")
+    scenes[index:index + 1] = [first, second]
+
+
+def _split_comparison(scenes: list[dict]) -> None:
+    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "before_after"), None)
+    if index is None:
+        return
+    target = scenes[index]
+    build, complete = copy.deepcopy(target), copy.deepcopy(target)
+    words = target["after"].split()
+    build["after"] = " ".join(words[:max(4, len(words) // 2)]).rstrip(" ,;:") + "…"
+    build["narration"] = "Build the improved answer from its main claim."
+    complete["id"] = _new_scene_id(scenes, target["id"] + "_complete")
+    complete["narration"] = "Now reveal the complete improved answer. " + target["narration"]
+    scenes[index:index + 1] = [build, complete]
+
+
+def _split_problem(scenes: list[dict]) -> None:
+    index = next((i for i, scene in enumerate(scenes) if scene["type"] == "sentence_highlight"), None)
+    if index is None:
+        return
+    target = scenes[index]
+    first, second = copy.deepcopy(target), copy.deepcopy(target)
+    first["narration"], second["narration"] = _split_narration(target["narration"])
+    second["id"] = _new_scene_id(scenes, target["id"] + "_focus")
+    second["highlight"] = "Focus on the exact weakness"
+    scenes[index:index + 1] = [first, second]
+
+
+def _retime_short_scenes(scenes: list[dict]) -> None:
+    for scene in scenes:
+        words = len(scene.get("narration", "").split())
+        scene["duration"] = round(max(.8, min(6.0, words / 2.6 + .6)), 3)
+    total = sum(scene["duration"] for scene in scenes)
+    if total < 20:
+        missing = 20 - total
+        for scene in scenes:
+            addition = min(missing, 6.0 - scene["duration"])
+            scene["duration"] += addition
+            missing -= addition
+            if missing <= 0:
+                break
+
+
+def create_storyboard_variant(storyboard: Storyboard, strategy: str) -> Storyboard:
+    """Create structural diversity before retention optimization begins."""
+    scenes = [scene.model_dump(mode="json") for scene in storyboard.scenes]
+    if strategy == "progressive_reveal":
+        _split_reasoning(scenes); _split_comparison(scenes)
+    elif strategy == "micro_scenes":
+        _split_problem(scenes); _split_reasoning(scenes); _split_comparison(scenes)
+    elif strategy == "payoff_first_reveal":
+        _split_reasoning(scenes); _split_comparison(scenes)
+        payoff = [scene for scene in scenes if scene["type"] == "before_after"]
+        scenes = [scene for scene in scenes if scene["type"] != "before_after"]
+        solution_index = next((i for i, scene in enumerate(scenes) if scene["type"] == "reasoning_chain"), 2)
+        scenes[solution_index:solution_index] = payoff
+    elif strategy == "hook_problem_steps":
+        _split_problem(scenes); _split_reasoning(scenes)
+        hook = next((scene for scene in scenes if scene["type"] == "title_card"), None)
+        if hook:
+            hook["subtitle"] = "Spot the problem, then build the fix"
+    else:
+        _split_reasoning(scenes)
+    _retime_short_scenes(scenes)
+    return Storyboard(duration_target=sum(scene["duration"] for scene in scenes), scenes=scenes)
 
 
 def ai_available(api_key_env: str = "OPENAI_API_KEY") -> bool:
