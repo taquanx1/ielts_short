@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 from typing import List, Literal, Optional
 
@@ -7,9 +9,28 @@ import yaml
 from pydantic import BaseModel, Field
 
 
+def _resolve_secret(value: Optional[str]) -> Optional[str]:
+    """Accept a literal key, or the name of an environment variable holding one.
+
+    A bare identifier (``OPENAI_API_KEY``) is looked up in the environment;
+    anything else (``sk-proj-…``, which contains hyphens) is used verbatim.
+    """
+    if not value:
+        return None
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+        return os.getenv(value)
+    return value
+
+
 class OpenAIConfig(BaseModel):
     model: str = "gpt-5-mini"
+    # Preferred: the key itself, in a gitignored config.yaml. Falls back to
+    # api_key_env so existing environment-based setups keep working.
+    api_key: Optional[str] = None
     api_key_env: str = "OPENAI_API_KEY"
+
+    def resolve_api_key(self) -> Optional[str]:
+        return _resolve_secret(self.api_key) or os.getenv(self.api_key_env)
 
 
 class ElevenLabsConfig(BaseModel):

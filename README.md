@@ -12,7 +12,7 @@ The current MVP has two modes:
 
 - `openai`: multimodal extraction, grounded lesson planning, and semantic storyboarding through structured outputs.
 - `demo`: a no-key deterministic lesson used to exercise the complete normalization → storyboard → render → QA pipeline locally.
-- `auto` (default): OpenAI mode when `OPENAI_API_KEY` exists, otherwise demo mode.
+- `auto` (default): OpenAI mode when a key is configured, otherwise demo mode.
 
 Rendering uses HTML/CSS scene templates (`ielts_short/webrender/`) captured frame-by-frame at
 30fps with Playwright headless Chromium and encoded by FFmpeg at 1080×1920. Every scene keeps
@@ -70,11 +70,24 @@ python generate.py render --input ./workspace/02_optimized --output ./workspace/
 
 Only notes that clearly concern IELTS writing become candidates. To use multimodal source understanding:
 
+Put both keys in `config.yaml` (gitignored — never commit it):
+
+```yaml
+openai:
+  model: gpt-5-mini
+  api_key: sk-proj-...          # the key itself; falls back to api_key_env when empty
+elevenlabs:
+  api_key_env: sk_...           # accepts a literal key or an env var name
+```
+
 ```bash
-export OPENAI_API_KEY="..."
-export ELEVENLABS_API_KEY="..."
 python generate.py run --input ./data/xhs --mode openai --model gpt-5-mini --ideas 20 --top-n 5
 ```
+
+`openai.api_key` also accepts the *name* of an environment variable (a bare identifier such
+as `OPENAI_API_KEY` is looked up in the environment; anything containing hyphens, like a real
+`sk-proj-…` key, is used verbatim). Leaving it empty falls back to `openai.api_key_env`, so
+existing environment-based setups keep working.
 
 To use a different configuration file, run `python generate.py --config ./my-config.yaml`.
 Command-line options remain available as one-run overrides.
@@ -120,7 +133,31 @@ python scripts/preview_scene.py --out outputs/preview
 Each successful render always receives a new directory. Existing videos are never overwritten,
 and source images are cached under that video's own `assets/source_images/` directory.
 
-Summarise measured wall time and API usage after a batch:
+## Cost accounting
+
+Every `run` writes `<output>/cost.json` when the three stages finish. It carries the run
+total plus a breakdown per stage, per source idea, and per rendered video:
+
+```bash
+python generate.py run --input ./data/fable/ielts_band6_tips.jsonl --mode openai \
+  --ideas 30 --variants-per-idea 1 --top-n 10 --output ./outputs/fable5_0817/
+cat ./outputs/fable5_0817/cost.json
+```
+
+- **LLM (Stage 1 only)** — priced per token from `ielts_short/costs.py:MODEL_PRICING`,
+  splitting cached from uncached input. `AICompiler` records every call's `response.usage`,
+  including calls whose output failed to parse, since those were still billed.
+- **TTS (Stage 3 only)** — priced per character in `ielts_short/tts.py`. `cost.json` reports
+  both `estimated_cost_usd` (raw `len(text)` × the configured rate) and
+  `provider_reported_cost_usd` (the same rate applied to ElevenLabs' `character-cost`
+  header); the two differ, so both are shown.
+- **Optimizer and QA** — local compute, $0. Their wall time is still reported.
+
+Totals come from stage accumulators, not from summing rendered videos: with
+`--ideas 30 --top-n 10` the LLM spend on the 20 candidates that lost the ranking tournament
+is real, and appears under `discarded_candidates`.
+
+Per-video wall time and usage for an older batch:
 
 ```bash
 python scripts/report_usage.py outputs/my_batch/03_rendered

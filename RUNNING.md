@@ -8,12 +8,17 @@ python -m pip install playwright && playwright install chromium
 cp config.example.yaml config.yaml   # config.yaml is gitignored
 ```
 
-Set credentials as environment variables (the YAML names the env vars, never the keys):
+Credentials live in `config.yaml`, which is gitignored:
 
-```bash
-export OPENAI_API_KEY="..."        # optional; demo mode works without it
-export ELEVENLABS_API_KEY="..."    # optional; omit for silent offline renders
+```yaml
+openai:
+  api_key: sk-proj-...           # optional; demo mode works without it
+elevenlabs:
+  api_key_env: sk_...            # optional; omit for silent offline renders
 ```
+
+Both fields also accept the *name* of an environment variable instead of a literal key, so
+`export OPENAI_API_KEY=...` with `api_key: OPENAI_API_KEY` (or an empty `api_key`) still works.
 
 For a fully offline dry run (silent narration paced like real speech):
 

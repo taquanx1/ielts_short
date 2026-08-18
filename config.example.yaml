@@ -41,7 +41,8 @@ renderer:
 # Provider settings used by Stage 1 in OpenAI mode.
 openai:
   model: gpt-5-mini
-  api_key_env: OPENAI_API_KEY
+  api_key:                       # the key itself, e.g. sk-proj-...; keep config.yaml gitignored
+  api_key_env: OPENAI_API_KEY    # fallback when api_key is empty
 
 # Provider settings used by Stage 3.
 elevenlabs:

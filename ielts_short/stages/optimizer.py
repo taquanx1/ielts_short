@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
+from ..costs import empty_llm_usage
 from ..pipeline import write_json
 from ..retention_optimizer import optimize_video
 
@@ -35,6 +37,7 @@ def _optimize_all_candidates(input_root: Path, rounds: int,
 
 def optimize_and_rank(input_root: Path, output_root: Path, top_n: int,
                       rounds: int = 2, population_size: int = 12) -> dict:
+    started = time.perf_counter()
     # Phase 1: every candidate receives the complete evolutionary optimization.
     evaluated, failures = _optimize_all_candidates(input_root, rounds, population_size)
 
@@ -71,4 +74,7 @@ def optimize_and_rank(input_root: Path, output_root: Path, top_n: int,
         "failures":failures,
     })
     return {"stage":"optimizer", "candidates":len(evaluated), "selected":len(winners),
-            "filtered":max(0,len(evaluated)-len(winners)), "failed":len(failures), "items":items}
+            "filtered":max(0,len(evaluated)-len(winners)), "failed":len(failures), "items":items,
+            "usage":{"llm":empty_llm_usage(note="heuristic critics and mutations only"),
+                     "cost_usd":0.0,
+                     "wall_time_seconds":round(time.perf_counter() - started, 3)}}

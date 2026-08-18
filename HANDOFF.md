@@ -53,7 +53,7 @@ STAGE 1 ielts_short/stages/idea_generator.py:generate_ideas
   input (.jsonl/.txt/dir) → source.normalize → SourceNote
   → ai.compile_curated_tip (jsonl with tip/weak_example/band7_example keys)
     | ai.demo_compile (anything else, keyless deterministic)
-    | ai.AICompiler.extract/lesson/storyboard (OPENAI_API_KEY set, mode auto/openai)
+    | ai.AICompiler.extract/lesson/storyboard (openai.api_key set, mode auto/openai)
   → ai.create_storyboard_variant (strategies: single_fix_deep, two_fix_rapid, payoff_first_reveal)
   → pipeline.remove_question_scenes (strip-only, NO duration inflation)
   → 01_ideas/video_NNN_<id>_<stamp>/video.json
@@ -138,9 +138,38 @@ overrides). Stages communicate ONLY through `video.json`
 - `scripts/preview_scene.py` — renders any scene JSON (or the demo lesson) to PNGs at
   chosen t values. **Use this for all visual iteration**; it is much faster than a full
   render.
+- `ielts_short/costs.py` — **all cost math lives here.** `MODEL_PRICING` (USD per 1M
+  tokens; update when OpenAI changes list pricing), `pricing_for` (exact → longest-prefix
+  for dated snapshots → fallback), `llm_call_cost` (cached vs uncached input priced
+  separately; never raises), `attributed_llm_usage` (amortizes a source note's
+  extract/lesson across its variants so per-candidate costs are additive), `tts_totals`,
+  `build_cost_report` (assembles `cost.json`).
 - `scripts/report_usage.py` — batch usage/cost summary (pre-rebuild, still works).
-- Tests in `tests/` — 25 tests, all passing. `test_webrender_smoke.py` actually launches
-  chromium (skips if unavailable).
+- Tests in `tests/` — 33 tests, all passing. `test_webrender_smoke.py` actually launches
+  chromium (skips if unavailable); `test_costs.py` mocks OpenAI usage objects so the
+  billing path is verified without spending money.
+
+## 5a. Cost accounting (added 2026-08-17)
+
+`generate.py run` writes `<output>/cost.json` after Stage 3. Only two things cost money:
+
+| Source | Where priced | Notes |
+|---|---|---|
+| OpenAI, Stage 1 only | `costs.llm_call_cost`, called from `AICompiler._parse` | ~3 calls per source idea (`extract`, `lesson`, `storyboard`×variants), plus a conditional `hooks` call. Logged even when parsing fails — it was still billed. |
+| ElevenLabs, Stage 3 only | `tts.elevenlabs_speech` | body scenes + CTA once, hook ×3 variants. |
+
+Stage 2 and QA are local compute ($0); their wall time is reported so a slow run can be
+attributed. `cost.json` totals come from **stage accumulators, not from summing rendered
+videos** — with `--ideas 30 --top-n 10` the 20 discarded candidates cost real money and
+appear under `discarded_candidates`.
+
+Two things to know:
+- `usage.tts.estimated_cost_usd` bills raw `len(text)`, but ElevenLabs' `character-cost`
+  header reports roughly a quarter of that. Both are in `cost.json` as
+  `estimated_cost_usd` and `provider_reported_cost_usd`; nothing silently picks one.
+- Per-candidate `usage.llm.cost_usd` is amortized (`shared/N + own`), so it is additive but
+  reconstructs the stage total only to ~1e-6, and under-reports slightly if some variants
+  of a source failed. Never use it as the headline total.
 
 ## 6. How to run
 
@@ -149,7 +178,7 @@ overrides). Stages communicate ONLY through `video.json`
 IELTS_TTS_OFFLINE=1 python3 generate.py run --input ./ielts_band6_to_7_top20_tips.jsonl \
   --mode demo --ideas 1 --limit 1 --top-n 1 --output ./outputs/smoke
 
-# real run (ElevenLabs key is in local config.yaml; OPENAI_API_KEY enables LLM mode):
+# real run (both keys live in the gitignored config.yaml: openai.api_key + elevenlabs.api_key_env):
 python3 generate.py run --input ./ielts_band6_to_7_top20_tips.jsonl --ideas 1 --limit 1 --top-n 1 --output ./outputs/batch
 
 python3 -m pytest tests/            # all 25 should pass
@@ -168,9 +197,12 @@ Render time ≈ 2–3 min per lesson on this machine.
   pydantic 2.12, httpx, openai 2.9, pytest installed via pip during this session. ffmpeg/ffprobe on PATH.
 - macOS: caption/paragraph fonts resolve to Arial/system SF; `render.py` measures with
   Arial Bold, the page uses -apple-system — the JS shrink loop covers the difference.
-- `config.yaml` is **gitignored and untracked**; it contains a working literal ElevenLabs
-  key (`elevenlabs.api_key_env` accepts either an env-var name or a literal `sk_…` key).
-  It was never committed, so no rotation was needed. Never commit it.
+- `config.yaml` is **gitignored and untracked**; it contains working literal keys for both
+  providers — `openai.api_key` (added 2026-08-17) and `elevenlabs.api_key_env`. Both fields
+  accept either a literal key or the name of an env var holding one
+  (`config._resolve_secret`: a bare identifier is looked up in the environment, anything
+  with hyphens is used verbatim). `openai.api_key` wins over `openai.api_key_env` when both
+  are set. Neither key was ever committed. Never commit this file.
 - Data: `ielts_band6_to_7_top20_tips.jsonl` (20 curated tips, duplicated in `data/xhs/`)
   is the main input. `data/xhs2/*.jsonl` = 30 raw scraped XHS notes (LLM mode only).
   `video_example/20261213-2.mp4` = the failed v0.1 output; `interactive_tutorial.mov` =
@@ -246,7 +278,9 @@ Render time ≈ 2–3 min per lesson on this machine.
 2. **LLM mode E2E has not been run** (no OPENAI_API_KEY on this machine). First keyed run
    should verify: storyboard schema parse (union of new scene types), annotation spans
    are exact substrings, examples obey the ≤14/≤22 word rule, hooks come back with all
-   three archetypes.
+   three archetypes, and that `cost.json` reports a non-zero `llm_cost_usd` whose
+   `by_operation` counts match the calls actually made (the pricing path is unit-tested
+   against mocked usage objects, but the token counts themselves are unverified).
 3. Post-follow-up automation: when a video pops, the research says post next-step videos
    fast — batch-render several lessons ahead (`--ideas 20 --top-n 5`).
 4. Visual regression tests (screenshot hashes per scene type at fixed t) so CSS/JS edits

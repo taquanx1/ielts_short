@@ -73,7 +73,7 @@ def main() -> None:
     })
     if args.stage == "ideas":
         summary = generate_ideas(input_path, output_root, mode, config.openai.model,
-                                 config.openai.api_key_env, config.idea_generator.limit, idea_count,
+                                 config.openai.resolve_api_key(), config.idea_generator.limit, idea_count,
                                  input_offset, config.idea_generator.lesson_offset,
                                  config.idea_generator.cache_images, variants_per_idea,
                                  config.idea_generator.strategies)

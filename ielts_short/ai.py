@@ -11,6 +11,7 @@ from typing import Optional, Type, TypeVar
 from openai import OpenAI
 from pydantic import BaseModel
 
+from .costs import llm_call_cost
 from .knowledge import ground_claims
 from .models import Extraction, FixCategory, HookVariant, LessonPlan, SourceNote, Storyboard, VideoAngle
 
@@ -18,20 +19,31 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class AICompiler:
-    def __init__(self, model: str = "gpt-5-mini", api_key_env: str = "OPENAI_API_KEY"):
-        self.client = OpenAI(api_key=os.getenv(api_key_env))
+    def __init__(self, model: str = "gpt-5-mini", api_key: Optional[str] = None):
+        """``api_key`` is the resolved key itself — see ``OpenAIConfig.resolve_api_key``."""
+        self.client = OpenAI(api_key=api_key)
         self.model = model
+        # Priced calls since the last drain_usage(); the caller attributes them.
+        self.usage_log: list[dict] = []
 
-    def _parse(self, schema: Type[T], instructions: str, content: list[dict]) -> T:
+    def _parse(self, schema: Type[T], instructions: str, content: list[dict],
+               operation: str = "unknown") -> T:
         response = self.client.responses.parse(
             model=self.model,
             instructions=instructions,
             input=[{"role": "user", "content": content}],
             text_format=schema,
         )
+        # Record before the guard below: an unparseable response was still billed.
+        self.usage_log.append(llm_call_cost(self.model, getattr(response, "usage", None), operation))
         if response.output_parsed is None:
             raise RuntimeError("Model returned no structured output")
         return response.output_parsed
+
+    def drain_usage(self) -> list[dict]:
+        """Hand back every priced call since the last drain, and reset."""
+        records, self.usage_log = self.usage_log, []
+        return records
 
     def extract(self, note: SourceNote) -> Extraction:
         payload = note.model_dump(exclude={"image_paths"})
@@ -40,22 +52,23 @@ class AICompiler:
             path = Path(image_path)
             mime = "image/png" if path.suffix.lower() == ".png" else "image/webp"
             content.append({"type": "input_image", "image_url": f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"})
-        return self._parse(Extraction, EXTRACTION_PROMPT, content)
+        return self._parse(Extraction, EXTRACTION_PROMPT, content, "extract")
 
     def lesson(self, extraction: Extraction) -> LessonPlan:
-        lesson = self._parse(LessonPlan, LESSON_PROMPT, [{"type": "input_text", "text": extraction.model_dump_json()}])
+        lesson = self._parse(LessonPlan, LESSON_PROMPT,
+                             [{"type": "input_text", "text": extraction.model_dump_json()}], "lesson")
         lesson = lesson.model_copy(update={"grounded_claims": ground_claims(extraction.source_claims)})
         if len(lesson.hook_variants) < 3:
             lesson = lesson.model_copy(update={"hook_variants": self.hooks(lesson)})
         return lesson
 
     def hooks(self, lesson: LessonPlan) -> list[HookVariant]:
-        parsed = self._parse(HookVariantSet, HOOKS_PROMPT, [{"type": "input_text", "text": lesson.model_dump_json(exclude={"hook_variants"})}])
+        parsed = self._parse(HookVariantSet, HOOKS_PROMPT, [{"type": "input_text", "text": lesson.model_dump_json(exclude={"hook_variants"})}], "hooks")
         return parsed.variants[:3]
 
     def storyboard(self, lesson: LessonPlan, strategy: str = "single_fix_deep") -> Storyboard:
         instructions = STORYBOARD_PROMPT + f"\nRequired structural strategy: {strategy}."
-        return self._parse(Storyboard, instructions, [{"type": "input_text", "text": lesson.model_dump_json()}])
+        return self._parse(Storyboard, instructions, [{"type": "input_text", "text": lesson.model_dump_json()}], "storyboard")
 
 
 class HookVariantSet(BaseModel):
@@ -467,5 +480,6 @@ def create_storyboard_variant(storyboard: Storyboard, strategy: str) -> Storyboa
     return Storyboard(duration_target=min(30, sum(scene["duration"] for scene in scenes)), scenes=scenes)
 
 
-def ai_available(api_key_env: str = "OPENAI_API_KEY") -> bool:
-    return bool(os.getenv(api_key_env))
+def ai_available(api_key: Optional[str]) -> bool:
+    """True when a usable OpenAI key was resolved from config or the environment."""
+    return bool(api_key)
